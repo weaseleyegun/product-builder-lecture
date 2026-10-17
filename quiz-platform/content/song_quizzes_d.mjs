@@ -46,7 +46,7 @@ export const SONG_QUIZZES_D = [
         title: '빌보드 핫 100에 오른 K-POP 맞추기 — 강남스타일부터 APT.까지',
         blurb: '미국 빌보드 핫 100에 이름을 올린 K-POP 곡들을 모았습니다. 싸이의 강남스타일로 시작해 방탄소년단, 블랙핑크, 뉴진스, 로제의 곡까지 세계 차트를 뒤흔든 노래의 제목을 맞혀 보세요.',
         songs: [
-            ['싸이', 'Gangnam Style'], ['싸이', 'Gentleman'], ['방탄소년단', 'Dynamite'], ['방탄소년단', 'Butter'], ['방탄소년단', 'Permission to Dance'],
+            ['PSY', 'Gangnam Style'], ['PSY', 'Gentleman'], ['방탄소년단', 'Dynamite'], ['방탄소년단', 'Butter'], ['방탄소년단', 'Permission to Dance'],
             ['방탄소년단', 'Life Goes On'], ['방탄소년단', 'Fake Love'], ['방탄소년단', 'IDOL'], ['방탄소년단', 'Boy With Luv'], ['방탄소년단', 'MIC Drop'],
             ['방탄소년단', 'Yet To Come'], ['정국', 'Seven'], ['정국', '3D'], ['정국', 'Standing Next to You'], ['지민', 'Like Crazy'],
             ['블랙핑크', 'Pink Venom'], ['블랙핑크', 'Shut Down'], ['블랙핑크', 'How You Like That'], ['블랙핑크', 'Lovesick Girls'], ['블랙핑크', 'DDU-DU DDU-DU'],
@@ -90,7 +90,7 @@ export const SONG_QUIZZES_D = [
             ['위너', 'Island'], ['아이콘', '사랑을 했다'], ['아이콘', 'Dumb & Dumber'], ['블랙핑크', 'DDU-DU DDU-DU'], ['블랙핑크', 'Kill This Love'],
             ['블랙핑크', 'How You Like That'], ['블랙핑크', 'Pink Venom'], ['악뮤', 'RE-BYE'], ['악뮤', '200%'], ['악뮤', 'Hero'],
             ['트레저', 'MMM'], ['트레저', 'Jikjin'], ['베이비몬스터', 'SHEESH'], ['베이비몬스터', 'Batter Up'], ['지드래곤', 'Crooked'],
-            ['태양', '눈, 코, 입'], ['싸이', 'Gangnam Style'], ['에픽하이', 'Fly'], ['로제', 'APT.'], ['제니', 'SOLO'],
+            ['태양', '눈, 코, 입'], ['PSY', 'Gangnam Style'], ['에픽하이', 'Fly'], ['로제', 'APT.'], ['제니', 'SOLO'],
         ],
     },
     {
