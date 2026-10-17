@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex">
     <title>관리자 대시보드 | QuizRank</title>
-    <link rel="stylesheet" href="style.css?v=20261017ux7">
+    <link rel="stylesheet" href="style.css?v=20261017ux9">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
     <link rel="icon"
         href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⚙️</text></svg>">
@@ -26,59 +26,46 @@
     </header>
 
     <main class="container">
-        <div class="admin-header" style="margin-bottom: 2rem;">
-            <h2>🛠️ 콘텐츠 통합 관리 모드</h2>
-            <p style="color: var(--text-muted);">퀴즈, 월드컵, 티어 리스트의 제목, 설명, 썸네일을 직접 수정할 수 있습니다.</p>
+        <div class="admin-head">
+            <div>
+                <h2 id="admin-title">🛠️ 콘텐츠 통합 관리</h2>
+                <p id="admin-desc">퀴즈·월드컵의 제목, 설명, 썸네일을 수정하고 새 초안을 검수합니다.</p>
+            </div>
+            <div class="admin-stats" id="admin-stats"></div>
         </div>
 
         <!-- 검수 대기 초안 (관리자 전용: js/admin.js가 관리자일 때만 표시) -->
-        <section id="draft-section" class="admin-section" style="display: none; margin-bottom: 2.5rem; padding: 1.2rem; border: 1px solid var(--border-color); border-radius: 12px;">
-            <h3 style="margin-bottom: 0.4rem;">📝 검수 대기 초안 <span id="draft-count" style="font-size: 0.85rem; color: var(--text-muted);"></span></h3>
-            <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 1rem;">품질 검증을 통과한 초안입니다. 내용을 확인하고 <b>공개</b>하거나 사유를 적어 <b>반려</b>하세요. 공개 전에는 사이트 어디에도 보이지 않습니다.</p>
-            <div id="draft-list"><p style="color: var(--text-muted);">초안을 불러오는 중...</p></div>
+        <section id="draft-section" class="admin-panel-box" style="display: none;">
+            <div class="admin-panel-head">
+                <h3>📝 검수 대기 초안 <span id="draft-count" class="admin-count"></span></h3>
+                <p>품질 검증을 통과한 초안입니다. 내용을 확인하고 <b>공개</b>하거나 사유를 적어 <b>반려</b>하세요. 공개 전에는 사이트 어디에도 보이지 않습니다.</p>
+            </div>
+            <div id="draft-list"><p class="admin-muted">초안을 불러오는 중...</p></div>
         </section>
 
-        <div class="admin-grid" style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 2rem;">
-            <!-- Quiz List Column -->
-            <section class="admin-section">
-                <h3 style="margin-bottom: 1.2rem; display: flex; align-items: center; gap: 0.5rem;">🎵 퀴즈 관리 <span
-                        style="font-size: 0.8rem; padding: 2px 8px; background: #AE3EC9; border-radius: 12px; color: #fff;">Quiz</span>
-                </h3>
-                <div id="admin-quiz-list" style="max-height: 600px; overflow-y: auto; padding-right: 0.5rem;">
-                    <p style="color: var(--text-muted);">퀴즈 데이터를 불러오는 중...</p>
+        <section class="admin-panel-box">
+            <div class="admin-toolbar">
+                <div class="admin-tabs" role="tablist">
+                    <button type="button" class="active" data-tab="quiz" role="tab">🎵 퀴즈 <b id="cnt-quiz">0</b></button>
+                    <button type="button" data-tab="worldcup" role="tab">🏆 월드컵 <b id="cnt-worldcup">0</b></button>
+                    <button type="button" data-tab="tier" role="tab" id="tab-tier" hidden>🥇 티어 리스트 <b id="cnt-tier">0</b></button>
                 </div>
-            </section>
-
-            <!-- Worldcup List Column -->
-            <section class="admin-section">
-                <h3 style="margin-bottom: 1.2rem; display: flex; align-items: center; gap: 0.5rem;">🏆 월드컵 관리 <span
-                        style="font-size: 0.8rem; padding: 2px 8px; background: #FCC419; border-radius: 12px; color: #333;">Worldcup</span>
-                </h3>
-                <div id="admin-worldcup-list" style="max-height: 600px; overflow-y: auto; padding-right: 0.5rem;">
-                    <p style="color: var(--text-muted);">월드컵 데이터를 불러오는 중...</p>
-                </div>
-            </section>
-
-            <!-- Tier List Column -->
-            <section class="admin-section">
-                <h3 style="margin-bottom: 1.2rem; display: flex; align-items: center; gap: 0.5rem;">🥇 티어 리스트 관리 <span
-                        style="font-size: 0.8rem; padding: 2px 8px; background: #7950F2; border-radius: 12px; color: #fff;">Tier</span>
-                </h3>
-                <div id="admin-tier-list" style="max-height: 600px; overflow-y: auto; padding-right: 0.5rem;">
-                    <p style="color: var(--text-muted);">티어 리스트 데이터를 불러오는 중...</p>
-                </div>
-            </section>
-        </div>
+                <input type="search" id="admin-search" class="admin-search" placeholder="제목으로 검색">
+            </div>
+            <div id="admin-quiz-list" class="admin-list" data-panel="quiz"><p class="admin-muted">퀴즈 데이터를 불러오는 중...</p></div>
+            <div id="admin-worldcup-list" class="admin-list" data-panel="worldcup" hidden><p class="admin-muted">월드컵 데이터를 불러오는 중...</p></div>
+            <div id="admin-tier-list" class="admin-list" data-panel="tier" hidden><p class="admin-muted">티어 리스트 데이터를 불러오는 중...</p></div>
+        </section>
     </main>
 
     <footer style="margin-top: 4rem; text-align: center; color: var(--text-muted); font-size: 0.9rem; padding: 2rem;">
-        &copy; 2026 Quiz-Rank.com 管理者モード
+        &copy; 2026 Quiz-Rank.com 관리자 모드
     </footer>
 
     <script src="js/utils/config.js"></script>
     <script src="js/utils/theme.js"></script>
     <script src="js/utils/reveal.js?v=20261017e"></script>
-    <script src="js/admin.js?v=20261017c"></script>
+    <script src="js/admin.js?v=20261017d"></script>
 </body>
 
 </html>

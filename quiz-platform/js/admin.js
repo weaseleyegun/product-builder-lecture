@@ -9,7 +9,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     if ((isEditing || isDashboard) && !token) {
         alert('로그인이 필요합니다. 로그인 페이지로 이동합니다.');
-        window.location.href = 'login.html';
+        window.location.href = 'admin-login.html';
         return;
     }
 
@@ -144,7 +144,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (res.status === 401) {
                     // 로그인 세션(토큰)은 약 1시간 뒤 만료된다 — 오류 코드 대신 다시 로그인하라고 안내한다
                     sessionStorage.removeItem('sb_access_token');
-                    listEl.innerHTML = '<p style="color: #ff6b6b;">로그인 세션이 만료되었습니다. 다시 로그인해 주세요.</p><a href="login.html" class="btn-primary" style="display: inline-block; padding: 0.5rem 1.2rem; margin-top: 0.5rem; text-decoration: none;">다시 로그인</a>';
+                    listEl.innerHTML = '<p style="color: #ff6b6b;">로그인 세션이 만료되었습니다. 다시 로그인해 주세요.</p><a href="admin-login.html" class="btn-primary" style="display: inline-block; padding: 0.5rem 1.2rem; margin-top: 0.5rem; text-decoration: none;">다시 로그인</a>';
                     return;
                 }
                 if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -157,14 +157,16 @@ document.addEventListener('DOMContentLoaded', function () {
                 listEl.innerHTML = drafts.map(function (d) {
                     const kindLabel = d.kind === 'quiz' ? '퀴즈 · ' + d.count + '문제' : '월드컵 · 후보 ' + d.count + '개';
                     const preview = (d.preview || []).map(escHtml).join(' · ');
-                    return '<div class="draft-card" style="padding: 1rem; margin-bottom: 1rem; border: 1px solid var(--border-color); border-radius: 10px;">' +
-                        '<div style="font-size: 0.8rem; color: var(--text-muted);">' + escHtml(kindLabel) + ' · ' + escHtml(d.source) + ' · ' + escHtml((d.created_at || '').slice(0, 16).replace('T', ' ')) + '</div>' +
-                        '<div style="font-weight: 700; margin: 0.3rem 0;">' + escHtml(d.title) + '</div>' +
-                        '<div style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.5rem;">' + escHtml((d.description || '').slice(0, 300)) + '</div>' +
-                        '<div style="font-size: 0.85rem; margin-bottom: 0.5rem;"><b>' + (d.kind === 'quiz' ? '정답 미리보기' : '후보 미리보기') + ':</b> ' + preview + '</div>' +
-                        '<div style="font-size: 0.85rem; margin-bottom: 0.8rem;">' + renderSamples(d) + '</div>' +
-                        '<button class="btn-primary" data-act="publish" data-kind="' + escHtml(d.kind) + '" data-id="' + escHtml(d.id) + '" style="margin-right: 0.5rem;">공개</button>' +
-                        '<button class="btn-secondary" data-act="reject" data-kind="' + escHtml(d.kind) + '" data-id="' + escHtml(d.id) + '">반려</button>' +
+                    return '<div class="draft-card">' +
+                        '<div class="dc-meta">' + escHtml(kindLabel) + ' · ' + escHtml(d.source) + ' · ' + escHtml((d.created_at || '').slice(0, 16).replace('T', ' ')) + '</div>' +
+                        '<div class="dc-title">' + escHtml(d.title) + '</div>' +
+                        '<div class="dc-desc">' + escHtml((d.description || '').slice(0, 300)) + '</div>' +
+                        '<div class="dc-preview"><b>' + (d.kind === 'quiz' ? '정답 미리보기' : '후보 미리보기') + ':</b> ' + preview + '</div>' +
+                        '<div class="dc-samples">' + renderSamples(d) + '</div>' +
+                        '<div class="dc-actions">' +
+                        '<button class="admin-btn" data-act="publish" data-kind="' + escHtml(d.kind) + '" data-id="' + escHtml(d.id) + '">공개</button>' +
+                        '<button class="admin-btn ghost" data-act="reject" data-kind="' + escHtml(d.kind) + '" data-id="' + escHtml(d.id) + '">반려</button>' +
+                        '</div>' +
                         '</div>';
                 }).join('');
                 initRevealCards(listEl);
@@ -192,7 +194,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
                     body: body
                 });
-                if (res.status === 401) { alert('로그인 세션이 만료되었습니다. 다시 로그인해 주세요.'); sessionStorage.removeItem('sb_access_token'); location.href = 'login.html'; return; }
+                if (res.status === 401) { alert('로그인 세션이 만료되었습니다. 다시 로그인해 주세요.'); sessionStorage.removeItem('sb_access_token'); location.href = 'admin-login.html'; return; }
                 if (!res.ok) throw new Error((await res.json().catch(function () { return {}; })).error || ('HTTP ' + res.status));
                 await load();
             } catch (e) {
@@ -215,6 +217,38 @@ document.addEventListener('DOMContentLoaded', function () {
         } catch (e) { return null; }
     }
 
+    // ── 탭 · 검색 · 요약 ──
+    const counts = { quiz: 0, worldcup: 0, tier: 0 };
+    function setCount(kind, n) {
+        counts[kind] = n;
+        const el = document.getElementById('cnt-' + kind);
+        if (el) el.textContent = n;
+    }
+    function updateStats() {
+        const box = document.getElementById('admin-stats');
+        if (!box) return;
+        box.innerHTML = '<span class="admin-chip"><b>' + counts.quiz + '</b> 공개 퀴즈</span><span class="admin-chip"><b>' + counts.worldcup + '</b> 월드컵</span>';
+    }
+    (function initTabs() {
+        const tabs = document.querySelectorAll('.admin-tabs button');
+        const search = document.getElementById('admin-search');
+        if (!tabs.length) return;
+        function applyFilter() {
+            const q = (search && search.value || '').trim().toLowerCase();
+            document.querySelectorAll('.admin-list:not([hidden]) .admin-card').forEach(function (c) {
+                c.style.display = !q || (c.dataset.title || '').indexOf(q) !== -1 ? '' : 'none';
+            });
+        }
+        tabs.forEach(function (t) {
+            t.addEventListener('click', function () {
+                tabs.forEach(function (x) { x.classList.toggle('active', x === t); });
+                document.querySelectorAll('.admin-list').forEach(function (l) { l.hidden = l.dataset.panel !== t.dataset.tab; });
+                applyFilter();
+            });
+        });
+        if (search) search.addEventListener('input', applyFilter);
+    })();
+
     async function fetchAllContent() {
         try {
             const jwtData = parseJwt(token);
@@ -223,9 +257,9 @@ document.addEventListener('DOMContentLoaded', function () {
 
             if (!isAdmin) {
                 // If not admin, change the title
-                const header = document.querySelector('.admin-header h2');
+                const header = document.getElementById('admin-title');
                 if (header) header.textContent = '🛠️ 나의 콘텐츠 관리';
-                const desc = document.querySelector('.admin-header p');
+                const desc = document.getElementById('admin-desc');
                 if (desc) desc.textContent = '직접 생성한 퀴즈, 월드컵, 티어 리스트만 수정 및 삭제할 수 있습니다.';
                 const navLink = document.querySelector('a.active');
                 if (navLink && navLink.textContent.includes('관리 대시보드')) navLink.textContent = '🛠️ 나의 콘텐츠 관리';
@@ -238,6 +272,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 let quizzes = await quizRes.json();
                 if (!isAdmin && userId) quizzes = quizzes.filter(q => q.creator_id === userId);
                 renderAdminList(quizList, quizzes, 'quiz');
+                setCount('quiz', quizzes.length);
             }
 
             if (worldcupRes.ok) {
@@ -256,7 +291,12 @@ document.addEventListener('DOMContentLoaded', function () {
 
                 renderAdminList(worldcupList, worldcups, 'worldcup');
                 renderAdminList(tierList, tiers, 'tier');
+                setCount('worldcup', worldcups.length);
+                setCount('tier', tiers.length);
+                const tierTab = document.getElementById('tab-tier');
+                if (tierTab && tiers.length > 0) tierTab.hidden = false;
             }
+            updateStats();
         } catch (err) {
             console.error('Admin Fetch Error:', err);
         }
@@ -291,13 +331,11 @@ document.addEventListener('DOMContentLoaded', function () {
             return desc.replace(/\[THUMBNAIL_URL:.*?\]/g, '').replace(/\[HASHTAGS:.*?\]/g, '').trim();
         }
 
-        container.innerHTML = items.map(item => {
-            // Priority: thumbnail_url > metadata description > default metadata
+        container.innerHTML = items.length === 0 ? '<p class="admin-muted">표시할 항목이 없습니다.</p>' : items.map(item => {
             // Tier type maps to worldcup backend routes (same DB table)
             const apiType = type === 'tier' ? 'worldcup' : type;
 
             let thumb = item.thumbnail_url || extractThumbnail(item);
-
             if (!thumb) {
                 if (type === 'quiz') {
                     const meta = getQuizMeta(item.title);
@@ -307,29 +345,28 @@ document.addEventListener('DOMContentLoaded', function () {
                     thumb = meta ? meta.thumbnail : '';
                 }
             }
+            const thumbHtml = thumb
+                ? '<div class="admin-thumb" style="background-image: url(&quot;' + escHtml(thumb) + '&quot;)"></div>'
+                : '<div class="admin-thumb admin-thumb-empty">' + (type === 'quiz' ? '🎵' : '🏆') + '</div>';
+            const plays = Number(item.play_count || 0);
+            const desc = cleanDescription(item.description).replace(/\s+/g, ' ');
 
-            const thumbStyle = thumb
-                ? `background: url('${thumb}') center/cover no-repeat; border: none;`
-                : type === 'tier'
-                    ? `background: linear-gradient(135deg, #7950F2, #AE3EC9); opacity: 0.9;`
-                    : `background: var(--primary-color); opacity: 0.7;`;
-
-            const typeBadge = type === 'tier'
-                ? `<span style="font-size:0.7rem;padding:1px 6px;background:#7950F2;border-radius:8px;color:#fff;margin-left:4px;">Tier</span>`
-                : '';
-
-            return `
-                <div class="admin-card" style="display: flex; align-items: center; gap: 1rem; padding: 1rem; background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 12px; margin-bottom: 0.8rem;">
-                    <div style="width: 60px; height: 60px; border-radius: 8px; ${thumbStyle} flex-shrink: 0;"></div>
-                    <div style="flex-grow: 1;">
-                        <h4 style="margin: 0; font-size: 1rem;">${item.title}${typeBadge}</h4>
-                        <p style="margin: 0; font-size: 0.85rem; color: var(--text-muted);">${cleanDescription(item.description).substring(0, 50)}...</p>
-                    </div>
-                    <button class="btn-primary" onclick="location.href='admin-edit.html?type=${apiType}&id=${item.id}'" style="padding: 0.5rem 1rem; font-size: 0.85rem;">관리</button>
-                    <button class="btn-danger" onclick="deleteContent('${apiType}', '${item.id}', this)" style="padding: 0.5rem 1rem; font-size: 0.85rem;">삭제</button>
-                </div>
-            `;
+            return '<div class="admin-card" data-title="' + escHtml((item.title || '').toLowerCase()) + '">' +
+                thumbHtml +
+                '<div class="admin-card-body">' +
+                    '<div class="admin-card-title">' + escHtml(item.title) + '</div>' +
+                    '<div class="admin-card-meta">' + (plays >= 1 ? '▶ ' + plays.toLocaleString() + '회 · ' : '') + escHtml(desc.substring(0, 70)) + (desc.length > 70 ? '…' : '') + '</div>' +
+                '</div>' +
+                '<div class="admin-card-actions">' +
+                    '<a class="admin-btn" href="admin-edit.html?type=' + apiType + '&id=' + encodeURIComponent(item.id) + '">관리</a>' +
+                    '<a class="admin-btn ghost" href="' + (apiType === 'quiz' ? 'quiz-play.html' : 'worldcup-play.html') + '?id=' + encodeURIComponent(item.id) + '" target="_blank" rel="noopener">보기</a>' +
+                    '<button type="button" class="admin-btn danger" data-del-type="' + apiType + '" data-del-id="' + escHtml(item.id) + '">삭제</button>' +
+                '</div>' +
+            '</div>';
         }).join('');
+        container.querySelectorAll('button[data-del-id]').forEach(function (b) {
+            b.addEventListener('click', function () { window.deleteContent(b.dataset.delType, b.dataset.delId, b); });
+        });
     }
 
     // Delete functionality
@@ -343,7 +380,7 @@ document.addEventListener('DOMContentLoaded', function () {
         const token = sessionStorage.getItem('sb_access_token');
         if (!token) {
             alert('세션이 만료되었습니다. 다시 로그인해주세요.');
-            location.href = 'login.html';
+            location.href = 'admin-login.html';
             return;
         }
 
@@ -357,6 +394,9 @@ document.addEventListener('DOMContentLoaded', function () {
                 card.style.opacity = '0.5';
                 card.style.pointerEvents = 'none';
                 setTimeout(() => card.remove(), 500);
+                const kind = type === 'quiz' ? 'quiz' : (card.closest('[data-panel="tier"]') ? 'tier' : 'worldcup');
+                setCount(kind, Math.max(0, counts[kind] - 1));
+                updateStats();
             } else {
                 const err = await res.json();
                 alert('삭제 실패: ' + (err.error || '접권한이 없거나 오류가 발생했습니다.'));
@@ -488,7 +528,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const token = sessionStorage.getItem('sb_access_token');
             if (!token) {
                 alert('세션이 만료되었습니다. 다시 로그인해주세요.');
-                location.href = 'login.html';
+                location.href = 'admin-login.html';
                 return;
             }
 

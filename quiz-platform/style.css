@@ -435,3 +435,62 @@ body .worldcup-container { width: 100%; }
 @keyframes vcRing { 0% { transform: scale(0.7); opacity: 0.8; } 100% { transform: scale(1.9); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { #video-cover.playing .vc-eq i, #video-cover.playing .vc-note, #video-cover.playing .vc-ring { animation: none; } }
 @media (max-width: 600px) { #video-cover .vc-eq { height: 44px; } #video-cover .vc-icon { width: 72px; height: 72px; } #video-cover .vc-note { font-size: 2.2rem; } }
+
+/* ── 관리자 대시보드 ───────────────────────── */
+.admin-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; flex-wrap: wrap; margin: 1.5rem 0 1.4rem; }
+.admin-head h2 { font-size: 1.6rem; font-weight: 800; letter-spacing: -0.5px; }
+.admin-head p { color: var(--text-muted); font-size: 0.95rem; margin-top: 0.2rem; }
+.admin-stats { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.admin-chip { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 999px; padding: 0.35rem 0.9rem; font-size: 0.88rem; color: var(--text-muted); }
+.admin-chip b { color: var(--text-color); font-size: 1.05rem; margin-right: 0.15rem; }
+.admin-muted { color: var(--text-muted); padding: 1rem 0.2rem; }
+
+.admin-panel-box { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 18px; padding: 1.3rem 1.4rem; margin-bottom: 1.6rem; }
+.admin-panel-head h3 { font-size: 1.15rem; font-weight: 800; }
+.admin-panel-head p { color: var(--text-muted); font-size: 0.9rem; margin: 0.25rem 0 1rem; }
+.admin-count { font-size: 0.85rem; color: var(--text-muted); font-weight: 500; }
+
+.admin-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.admin-tabs { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.admin-tabs button { background: transparent; border: 1px solid var(--border-color); color: var(--text-muted); padding: 0.5rem 1rem; border-radius: 999px; font-weight: 700; font-size: 0.92rem; }
+.admin-tabs button b { margin-left: 0.25rem; font-size: 0.82rem; opacity: 0.85; }
+.admin-tabs button:hover { color: var(--text-color); border-color: var(--primary-color); }
+.admin-tabs button.active { background: var(--grad); border-color: transparent; color: #fff; }
+.admin-search { background: var(--bg-color); border: 1px solid var(--border-color); color: var(--text-color); padding: 0.55rem 1rem; border-radius: 12px; font-size: 0.92rem; min-width: 220px; }
+.admin-search:focus { outline: none; border-color: var(--primary-color); }
+
+.admin-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.7rem; }
+.admin-list[hidden] { display: none; }
+.admin-list > .admin-muted { grid-column: 1 / -1; }
+.admin-card { min-width: 0; display: flex; align-items: center; gap: 0.9rem; padding: 0.7rem 0.8rem; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border-color); border-radius: 14px; transition: border-color 0.2s; }
+.admin-card:hover { border-color: var(--card-hover-border); }
+.admin-thumb { width: 84px; height: 56px; border-radius: 9px; background-size: cover; background-position: center; background-color: rgba(255, 255, 255, 0.06); flex-shrink: 0; }
+.admin-thumb-empty { display: flex; align-items: center; justify-content: center; font-size: 1.5rem; }
+.admin-card-body { flex: 1; min-width: 0; }
+.admin-card-title { font-weight: 700; font-size: 0.97rem; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.admin-card-meta { color: var(--text-muted); font-size: 0.8rem; margin-top: 0.2rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.admin-card-actions { display: flex; gap: 0.35rem; flex-shrink: 0; }
+
+.admin-btn { display: inline-flex; align-items: center; justify-content: center; padding: 0.4rem 0.85rem; border-radius: 9px; border: 1px solid transparent; font-size: 0.84rem; font-weight: 700; text-decoration: none; cursor: pointer; background: var(--grad); color: #fff; white-space: nowrap; line-height: 1.2; }
+.admin-btn:hover { filter: brightness(1.1); }
+.admin-btn.ghost { background: transparent; border-color: var(--border-color); color: var(--text-color); }
+.admin-btn.ghost:hover { border-color: var(--primary-color); color: var(--primary-color); filter: none; }
+.admin-btn.danger { background: transparent; border-color: rgba(239, 68, 68, 0.5); color: #f87171; }
+.admin-btn.danger:hover { background: #ef4444; color: #fff; filter: none; }
+
+.draft-card { padding: 1rem 1.1rem; margin-bottom: 0.9rem; border: 1px solid var(--border-color); border-radius: 14px; background: rgba(255, 255, 255, 0.025); }
+.dc-meta { font-size: 0.78rem; color: var(--text-muted); }
+.dc-title { font-weight: 800; margin: 0.25rem 0; font-size: 1.02rem; }
+.dc-desc { font-size: 0.86rem; color: var(--text-muted); margin-bottom: 0.6rem; line-height: 1.55; }
+.dc-preview { font-size: 0.85rem; margin-bottom: 0.6rem; line-height: 1.6; }
+.dc-samples { font-size: 0.85rem; margin-bottom: 0.8rem; }
+.dc-actions { display: flex; gap: 0.5rem; }
+.dc-actions .admin-btn { padding: 0.5rem 1.3rem; font-size: 0.9rem; }
+
+@media (max-width: 992px) { .admin-list { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) {
+    .admin-card { flex-wrap: wrap; }
+    .admin-card-actions { width: 100%; justify-content: flex-end; }
+    .admin-search { width: 100%; min-width: 0; }
+    .admin-panel-box { padding: 1rem; }
+}

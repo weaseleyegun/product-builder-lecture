@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="dark">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <title>관리자 로그인 | Quiz-Rank.com</title>
+    <link rel="stylesheet" href="style.css?v=20261017ux9">
+    <script src="js/utils/config.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+    <link rel="icon"
+        href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🛠️</text></svg>">
+    <style>
+        .login-container { max-width: 400px; margin: 4rem auto; text-align: center; padding: 2rem; background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 16px; }
+        .login-container h1 { font-size: 1.7rem; margin-bottom: 0.4rem; color: var(--primary-color); }
+        .login-container .sub { color: var(--text-muted); font-size: 0.92rem; margin-bottom: 1.8rem; }
+        .form-group { margin-bottom: 1.3rem; text-align: left; }
+        .form-label { display: block; font-weight: 600; margin-bottom: 0.5rem; }
+        .form-input { width: 100%; padding: 0.8rem; border-radius: 10px; border: 1px solid var(--border-color); background: var(--bg-color); color: var(--text-color); font-size: 1rem; }
+        .back-link { display: inline-block; margin-top: 1.4rem; color: var(--text-muted); text-decoration: none; font-size: 0.9rem; }
+        .back-link:hover { color: var(--primary-color); }
+    </style>
+</head>
+
+<body>
+    <header class="navbar">
+        <div class="logo"><a href="index.html" style="text-decoration: none; color: inherit;">Quiz-Rank<span>.com</span></a></div>
+    </header>
+
+    <main class="container">
+        <div class="login-container">
+            <h1>🛠️ 관리자 로그인</h1>
+            <p class="sub">관리자 전용 페이지입니다.</p>
+            <form id="admin-login-form">
+                <div class="form-group">
+                    <label class="form-label" for="login-email">이메일</label>
+                    <input type="email" id="login-email" class="form-input" autocomplete="username" required>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="login-password">비밀번호</label>
+                    <input type="password" id="login-password" class="form-input" autocomplete="current-password" required>
+                </div>
+                <button type="submit" id="login-btn" class="btn-primary large" style="width: 100%;">로그인</button>
+            </form>
+            <a class="back-link" href="index.html">← 사이트로 돌아가기</a>
+        </div>
+    </main>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            var form = document.getElementById('admin-login-form');
+            var btn = document.getElementById('login-btn');
+            var client = null;
+            fetch(API_BASE_URL + '/api/config').then(function (r) { return r.json(); }).then(function (cfg) {
+                client = supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
+            }).catch(function (e) { console.error('Config fetch failed:', e); });
+
+            form.addEventListener('submit', async function (e) {
+                e.preventDefault();
+                if (!client) return alert('서버에 연결하는 중입니다. 잠시 후 다시 시도해 주세요.');
+                var email = document.getElementById('login-email').value.trim();
+                var password = document.getElementById('login-password').value;
+                btn.disabled = true; btn.textContent = '로그인 중...';
+                try {
+                    var res = await client.auth.signInWithPassword({ email: email, password: password });
+                    if (res.error) { alert('로그인 실패: ' + res.error.message); return; }
+                    sessionStorage.setItem('sb_access_token', res.data.session.access_token);
+                    sessionStorage.setItem('sb_user_email', res.data.user.email);
+                    location.href = 'admin-dashboard.html';
+                } catch (err) {
+                    alert('오류가 발생했습니다: ' + err.message);
+                } finally {
+                    btn.disabled = false; btn.textContent = '로그인';
+                }
+            });
+        });
+    </script>
+</body>
+
+</html>
