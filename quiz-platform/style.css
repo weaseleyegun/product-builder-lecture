@@ -522,3 +522,7 @@ body .round-btn.challenge-pick::after { content: '친구와 같은 길이'; posi
 .related-links li a:hover { border-color: var(--primary-color); color: var(--primary-color); }
 .related-more { display: inline-block; margin-top: 0.9rem; color: var(--text-muted); text-decoration: none; font-size: 0.9rem; font-weight: 700; }
 .related-more:hover { color: var(--primary-color); }
+
+.admin-form input[type="text"], .admin-form textarea { transition: border-color 0.2s; font-size: 1rem; font-family: inherit; }
+.admin-form input:focus, .admin-form textarea:focus { outline: none; border-color: var(--primary-color) !important; }
+.admin-form textarea { resize: vertical; line-height: 1.6; }
