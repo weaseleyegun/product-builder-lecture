@@ -39,8 +39,11 @@ async function smokeTest() {
     for (const u of urls) {
         try {
             const res = await fetch(u, { redirect: 'follow' });
-            const text = (await res.text()).slice(0, 400);
+            const full = await res.text();
+            const text = full.slice(0, 400);
             if (res.status !== 200 || /^error code: \d+/.test(text)) { bad++; console.error(`❌ 배포 점검 실패: ${u} → ${res.status} ${text.slice(0, 40)}`); }
+            // 애드센스 '콘텐츠 없는 화면' 방지: 원본 HTML에 자리표시·로딩 문구가 남아 있으면 안 된다 (목록·상세는 서버가 내용을 미리 넣는다)
+            else if (!/sitemap/.test(u) && /AdSense \(|Google AdSense \(|불러오는 중입니다|퀴즈를 불러오는 중/.test(full.replace(/<script[\s\S]*?<\/script>/g, ''))) { bad++; console.error(`❌ 배포 점검 실패: ${u} → 원본 HTML에 자리표시/로딩 문구가 남아 있음`); }
         } catch (e) { bad++; console.error(`❌ 배포 점검 실패: ${u} → ${e.message}`); }
     }
     console.log(bad ? `⚠️ 배포 점검: ${bad}개 페이지 이상` : `✅ 배포 점검 통과 (${urls.length}개 페이지)`);

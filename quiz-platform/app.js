@@ -163,6 +163,14 @@ document.addEventListener('DOMContentLoaded', function () {
         return desc.replace(/\[THUMB:.*?\]/g, '').replace(/\[HASHTAGS:.*?\]/g, '').trim();
     }
 
+    // 카드에 보여 줄 한두 줄 소개 (공백 정리 + 110자)
+    function cardDesc(desc) {
+        var t = cleanDescription(desc).replace(/\s+/g, ' ');
+        if (!t) return '';
+        var chars = Array.from(t);
+        return '<p>' + esc(chars.length > 110 ? chars.slice(0, 110).join('').trimEnd() + '…' : t) + '</p>';
+    }
+
     function extractHashtags(item) {
         if (item.description && item.description.includes('[HASHTAGS:')) {
             return item.description.match(/\[HASHTAGS:(.*?)\]/)[1].split(',');
@@ -197,6 +205,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 </div>
                 <div class="card-content">
                     <h3 class="card-title">${esc(item.title)}</h3>
+                    ${cardDesc(item.description)}
                     <div class="card-stats">
                         <span>${plays}</span>
                         ${item.play_count >= 10 ? '<span class="success-rate">정답률 ' + (item.correct_rate || 0).toFixed(0) + '%</span>' : ''}
@@ -239,6 +248,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 </div>
                 <div class="card-content">
                     <h3>${esc(item.title)}</h3>
+                    ${cardDesc(item.description)}
                     <div class="card-stats"><span>${playsLabel(item.play_count)}</span></div>
                 </div>
             `;
@@ -266,6 +276,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 </div>
                 <div class="card-content">
                     <h3>${esc(item.title)}</h3>
+                    ${cardDesc(item.description)}
                     <div class="card-stats"><span>${item.question_count || 0}개 질문</span><span>${playsLabel(item.play_count)}</span></div>
                 </div>
             `;
@@ -297,6 +308,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 <div class="card-image" style="${imageStyle}"><span class="card-type">🏅 티어</span></div>
                 <div class="card-content">
                     <h3>${esc(item.title)}</h3>
+                    ${cardDesc(item.description)}
                     <div class="card-stats"><span>${playsLabel(item.play_count)}</span></div>
                 </div>
             `;

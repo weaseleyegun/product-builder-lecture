@@ -4,7 +4,7 @@
 // - 없는/숨겨진 콘텐츠: 404 상태 + noindex (soft-404 방지)
 // - API 장애: 정적 페이지를 그대로 반환 (페이지는 항상 열린다)
 
-import { API, SITE, buildMeta, escapeAttr, isValidId } from './seo.js';
+import { API, SITE, buildMeta, escapeAttr, isValidId, cleanDescription } from './seo.js';
 
 const LISTS = {
     quiz: { path: '/api/daily-quiz?sort=latest', page: '/quiz-play', label: '다른 퀴즈 풀어보기', listPath: '/quiz-list', home: '퀴즈' },
@@ -99,6 +99,13 @@ export async function renderPlayPage(context, kind) {
         rewriter.on('meta[property="og:image:width"], meta[property="og:image:height"]', { element(e) { e.remove(); } });
     }
     rewriter.on('head', { element(e) { e.append(`<script type="application/ld+json">${ldJson}</script>`, { html: true }); } });
-    if (related) rewriter.on('footer', { element(e) { e.before(related, { html: true }); } });
+    // 정적 HTML에는 "불러오는 중..."만 있어서, 크롤러가 볼 수 있도록 제목과 소개 글을 서버에서 넣는다 (사용자에게도 그대로 보이는 '이 콘텐츠에 대하여' 영역)
+    const aboutText = cleanDescription(item.description, 1200);
+    const noun = kind === 'quiz' ? '이 퀴즈' : kind === 'worldcup' ? '이 월드컵' : '이 밸런스 게임';
+    const about = aboutText ? `<section class="about-this"><h2>${noun}에 대하여</h2><h3>${escapeAttr(shownTitle)}</h3><p>${escapeAttr(aboutText)}</p></section>` : '';
+    const loadingTitle = { quiz: '#round-quiz-title', worldcup: '#setup-title', balance: '#bal-title' }[kind];
+    if (loadingTitle && shownTitle) rewriter.on(loadingTitle, { element(e) { e.setInnerContent(shownTitle); } });
+    if (kind === 'balance' && aboutText) rewriter.on('#bal-desc', { element(e) { e.setInnerContent(cleanDescription(item.description, 300)); } });
+    if (about || related) rewriter.on('footer', { element(e) { e.before(about + related, { html: true }); } });
     return rewriter.transform(new Response(response.body, { status: response.status, headers }));
 }

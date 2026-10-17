@@ -644,3 +644,8 @@ body .round-btn.challenge-pick::after { content: '친구와 같은 길이'; posi
 .bal-credits ul { margin: 0.6rem 0 0 1.1rem; display: grid; gap: 0.2rem; }
 .bal-credits a { color: var(--primary-color); }
 #bal-stage, #bal-final { scroll-margin-top: 7.5rem; }
+/* 서버가 넣는 '이 콘텐츠에 대하여' 소개 영역 */
+.about-this { max-width: 1360px; margin: 2.5rem auto 0; padding: 1.4rem 1.25rem 0; border-top: 1px solid var(--border-color); }
+.about-this h2 { font-size: 1.1rem; font-weight: 800; margin-bottom: 0.3rem; }
+.about-this h3 { font-size: 1rem; font-weight: 700; margin-bottom: 0.6rem; word-break: keep-all; }
+.about-this p { color: var(--text-muted); line-height: 1.85; max-width: 860px; font-size: 0.95rem; word-break: keep-all; }
