@@ -175,7 +175,11 @@ window.onYouTubeIframeAPIReady = function () {
 // ── 이미지 퀴즈 단계별 공개 (줌·블러·모자이크·실루엣·일부 가림) ─────────────────
 var quizRevealMode = null;
 var revealCfg = null;
-var revealStage = 0;
+var revealStage = 0;           // Reveal.FULL 이면 정답 확인 후 완전 공개
+var revealProgress = 0;        // 타임어택 진행도 0~1
+var revealStartTs = 0;
+var revealTimer = null;
+var revealElapsed = 0;         // 정답을 고른 순간까지 걸린 시간(ms)
 
 function ensureRevealFrame(imagePlayer) {
     var frame = document.getElementById('image-frame');
@@ -191,7 +195,7 @@ function ensureRevealFrame(imagePlayer) {
         frame.appendChild(mask);
         var canvas = document.createElement('canvas');
         canvas.id = 'image-mosaic';
-        canvas.style.cssText = 'display: none; width: 100%; max-height: 400px; object-fit: contain; margin: 0 auto;';
+        canvas.style.cssText = 'display: none; width: 100%; max-height: 520px; object-fit: contain; margin: 0 auto;';
         frame.appendChild(canvas);
     }
     return frame;
@@ -218,8 +222,9 @@ function applyRevealStage() {
     var mask = document.getElementById('image-mask');
     var canvas = document.getElementById('image-mosaic');
     if (!img || !mask || !canvas) return;
-    var st = Reveal.styleFor(revealCfg, revealStage);
-    img.style.transition = 'transform 0.5s ease, filter 0.5s ease';
+    var done = revealStage >= Reveal.FULL;
+    var st = Reveal.styleAt(revealCfg, done ? 1 : revealProgress);
+    img.style.transition = done ? 'transform 0.6s ease, filter 0.6s ease' : 'transform 0.2s linear, filter 0.2s linear';
     img.style.transformOrigin = st.transformOrigin;
     img.style.transform = st.transform;
     img.style.filter = st.filter;
@@ -232,8 +237,10 @@ function applyRevealStage() {
     } else {
         mask.style.display = 'none';
     }
-    if (st.mosaicCells > 0 && drawMosaic(canvas, img, st.mosaicCells)) {
-        canvas.style.display = 'block';
+    if (st.mosaicCells > 0) {
+        // 모자이크는 그림이 로드된 뒤에만 그릴 수 있다. 그 전에는 원본이 비치지 않도록 숨긴다.
+        if (drawMosaic(canvas, img, st.mosaicCells)) { canvas.style.display = 'block'; }
+        else { canvas.style.display = 'none'; }
         img.style.display = 'none';
     } else {
         canvas.style.display = 'none';
@@ -241,36 +248,55 @@ function applyRevealStage() {
     }
 }
 
-function updateHintButton() {
-    var btn = document.getElementById('hint-btn');
-    if (!btn) return;
-    var cost = Reveal.nextHintCost(revealStage);
-    btn.textContent = cost > 0 ? '💡 힌트 보기 (-' + cost + '점)' : '힌트를 모두 사용했어요';
-    btn.disabled = cost === 0;
+// ── 타임어택 HUD: 시간이 지날수록 사진이 선명해지고, 지금 맞혔을 때의 점수가 줄어든다 ──
+function ensureTimeHud() {
+    var hud = document.getElementById('time-hud');
+    if (!hud) {
+        hud = document.createElement('div');
+        hud.id = 'time-hud';
+        hud.innerHTML = '<div class="time-hud-row"><span id="time-hud-label">⏱ 지금 맞히면</span><strong id="time-hud-points">+100점</strong></div>' +
+            '<div class="time-hud-bar"><i id="time-hud-fill"></i></div>';
+        var frame = document.getElementById('image-frame');
+        frame.parentNode.insertBefore(hud, frame);
+    }
+    return hud;
 }
 
-function ensureHintButton() {
-    var btn = document.getElementById('hint-btn');
-    if (!btn) {
-        btn = document.createElement('button');
-        btn.id = 'hint-btn';
-        btn.className = 'btn-secondary';
-        btn.style.cssText = 'display: none; margin: 0.8rem auto 0; padding: 0.5rem 1.5rem;';
-        btn.onclick = function () {
-            if (!revealCfg || Reveal.nextHintCost(revealStage) === 0) return;
-            revealStage++;
-            applyRevealStage();
-            updateHintButton();
-        };
-        var options = document.getElementById('options-container');
-        options.parentNode.insertBefore(btn, options);
-    }
-    return btn;
+function renderTimeHud() {
+    var pts = Reveal.timePoints(revealElapsed);
+    var fill = document.getElementById('time-hud-fill');
+    var pEl = document.getElementById('time-hud-points');
+    var hud = document.getElementById('time-hud');
+    if (!fill || !pEl) return;
+    fill.style.width = (100 - Reveal.progressAt(revealElapsed) * 100) + '%';
+    pEl.textContent = '+' + pts + '점';
+    if (hud) hud.dataset.low = pts <= 40 ? '1' : '0';
+}
+
+function stopRevealTimer() {
+    if (revealTimer) { clearInterval(revealTimer); revealTimer = null; }
+    if (revealStartTs) revealElapsed = Date.now() - revealStartTs;
+}
+
+function startRevealTimer() {
+    stopRevealTimer();
+    revealStartTs = Date.now();
+    revealElapsed = 0;
+    revealProgress = 0;
+    revealTimer = setInterval(function () {
+        revealElapsed = Date.now() - revealStartTs;
+        revealProgress = Reveal.progressAt(revealElapsed);
+        if (revealStage < Reveal.FULL) applyRevealStage();
+        renderTimeHud();
+    }, 100);
 }
 
 function resetRevealUI() {
+    stopRevealTimer();
+    revealStartTs = 0;
     revealCfg = null;
     revealStage = 0;
+    revealProgress = 0;
     var frame = document.getElementById('image-frame');
     if (frame) {
         frame.style.display = 'none';
@@ -279,37 +305,57 @@ function resetRevealUI() {
     }
     var img = document.getElementById('image-player');
     if (img) { img.style.transform = 'none'; img.style.filter = 'none'; img.dataset.active = '0'; }
-    var btn = document.getElementById('hint-btn');
-    if (btn) btn.style.display = 'none';
+    var hud = document.getElementById('time-hud');
+    if (hud) hud.style.display = 'none';
+    var oldBtn = document.getElementById('hint-btn');
+    if (oldBtn) oldBtn.remove();
 }
 
 function setupImageQuestion(imagePlayer, question) {
     imagePlayer.style.display = 'block';
     imagePlayer.dataset.active = '1';
-    imagePlayer.onload = function () { if (revealCfg && revealStage < Reveal.FULL) applyRevealStage(); };
-    imagePlayer.src = question.videoId;
-    var frame = ensureRevealFrame(imagePlayer);
-    frame.style.display = 'block';
     revealCfg = (typeof Reveal !== 'undefined') ? Reveal.normalize(quizRevealMode, question.reveal) : null;
     revealStage = 0;
-    var btn = ensureHintButton();
+    revealProgress = 0;
+    var frame = ensureRevealFrame(imagePlayer);
+    frame.style.display = 'block';
+    var hud = ensureTimeHud();
     if (revealCfg) {
+        // 사진이 화면에 보이는 순간부터 시간을 잰다
+        imagePlayer.onload = function () {
+            if (!revealCfg || revealStage >= Reveal.FULL) return;
+            applyRevealStage();
+            if (!revealTimer) startRevealTimer();
+        };
+        imagePlayer.src = question.videoId;
         applyRevealStage();
-        btn.style.display = 'block';
-        updateHintButton();
+        hud.style.display = 'block';
+        hud.dataset.low = '0';
+        document.getElementById('time-hud-label').textContent = '⏱ 지금 맞히면';
+        revealElapsed = 0;
+        renderTimeHud();
+        if (imagePlayer.complete && imagePlayer.naturalWidth) imagePlayer.onload();
     } else {
+        imagePlayer.onload = null;
+        imagePlayer.src = question.videoId;
         imagePlayer.style.filter = 'none';
-        btn.style.display = 'none';
+        hud.style.display = 'none';
     }
 }
 
-// 정답을 고른 뒤: 완전 공개, 힌트 버튼 숨김
-function finishReveal() {
+// 정답을 고른 뒤: 타이머를 멈추고 완전 공개, HUD에 결과 표시
+function finishReveal(isCorrect) {
     if (!revealCfg) return;
+    stopRevealTimer();
     revealStage = Reveal.FULL;
     applyRevealStage();
-    var btn = document.getElementById('hint-btn');
-    if (btn) btn.style.display = 'none';
+    var hud = document.getElementById('time-hud');
+    if (hud) {
+        hud.dataset.low = '0';
+        document.getElementById('time-hud-fill').style.width = '0%';
+        document.getElementById('time-hud-label').textContent = isCorrect ? '✅ 정답! ' + (revealElapsed / 1000).toFixed(1) + '초 만에 맞혔어요' : '❌ 아쉬워요';
+        document.getElementById('time-hud-points').textContent = isCorrect ? '+' + Reveal.timePoints(revealElapsed) + '점' : '+0점';
+    }
 }
 
 // 노래 문제: 정답을 고르기 전에는 화면을 가리고 소리만 듣게 한다(영상 제목·썸네일로 정답이 드러나지 않도록). 정답 후 걷어낸다.
@@ -327,6 +373,29 @@ function setVideoCover(on) {
     cover.style.display = on ? 'flex' : 'none';
 }
 
+// 문제 진행 막대
+function updateQuestionProgress(index, total) {
+    var board = document.querySelector('.score-board');
+    if (!board) return;
+    var bar = document.getElementById('q-progress');
+    if (!bar) {
+        bar = document.createElement('div');
+        bar.id = 'q-progress';
+        bar.innerHTML = '<i></i>';
+        board.parentNode.insertBefore(bar, board.nextSibling);
+    }
+    bar.firstChild.style.width = (total ? (index / total) * 100 : 0) + '%';
+}
+
+// 점수가 오를 때 살짝 튀는 효과
+function popScore() {
+    var el = document.getElementById('score-display');
+    if (!el) return;
+    el.classList.remove('score-pop');
+    void el.offsetWidth;   // 애니메이션 재시작
+    el.classList.add('score-pop');
+}
+
 // Display a quiz question and set up the YouTube player
 function loadQuestion(index) {
     if (typeof resetMultiplayerRound === 'function') resetMultiplayerRound();
@@ -337,6 +406,7 @@ function loadQuestion(index) {
 
     // Update UI headers
     document.getElementById('question-counter').innerText = 'Question ' + (index + 1) + ' / ' + activeQuizData.length;
+    updateQuestionProgress(index, activeQuizData.length);
     document.getElementById('question-title').innerText = question.title;
     document.getElementById('next-btn').style.display = 'none';
 
@@ -371,7 +441,7 @@ function loadQuestion(index) {
         if (!imagePlayer) {
             imagePlayer = document.createElement('img');
             imagePlayer.id = 'image-player';
-            imagePlayer.style = 'display: none; max-width: 100%; max-height: 400px; border-radius: 12px; margin: 0 auto; object-fit: contain; width: 100%; padding: 1rem;';
+            imagePlayer.style = 'display: none; max-width: 100%; max-height: 520px; border-radius: 12px; margin: 0 auto; object-fit: contain; width: 100%; padding: 0;';
             playerDiv.parentNode.insertBefore(imagePlayer, playerDiv.nextSibling);
         }
 
@@ -407,9 +477,10 @@ function loadQuestion(index) {
 
     if (currentMode === 'multiple') {
         optionsContainer.style.display = 'grid';
-        question.options.forEach(function (opt) {
+        question.options.forEach(function (opt, optIdx) {
             var btn = document.createElement('button');
             btn.className = 'btn-option';
+            btn.setAttribute('data-key', String(optIdx + 1));
             btn.innerText = isText ? opt.text : extractTitle(opt.text);
             btn.onclick = function () { handleAnswer(btn, opt.isCorrect); };
             optionsContainer.appendChild(btn);
@@ -500,9 +571,11 @@ function onPlayerStateChange(event) {
 
 // Common logic after user answers (either multiple choice or subjective)
 function showAnswerResult(isCorrect) {
+    stopRevealTimer();   // 타임어택: 정답을 고른 순간까지 걸린 시간을 고정한다
     if (isCorrect) {
-        score += revealCfg ? Reveal.pointsFor(revealStage) : 100;
+        score += revealCfg ? Reveal.timePoints(revealElapsed) : 100;
         document.getElementById('score-display').innerText = 'Score: ' + score;
+        popScore();
     }
 
     clearTimeout(playTimer);
@@ -515,8 +588,7 @@ function showAnswerResult(isCorrect) {
     var imagePlayer = document.getElementById('image-player');
 
     if (isImage && imagePlayer) {
-        imagePlayer.style.filter = 'none';
-        finishReveal();
+        finishReveal(isCorrect);
     } else if (playerDiv && !isText) {
         playerDiv.style.opacity = '1';
         playerDiv.style.filter = 'none';
@@ -755,3 +827,19 @@ window.replayAudio = function () {
         player.playVideo();
     }
 };
+
+
+// 키보드: 1~4 보기 선택, Enter/스페이스/→ 다음 문제
+document.addEventListener('keydown', function (e) {
+    var tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.ctrlKey || e.metaKey || e.altKey) return;
+    var wrapper = document.getElementById('quiz-wrapper');
+    if (!wrapper || wrapper.style.display === 'none') return;
+    if (e.key >= '1' && e.key <= '4') {
+        var btn = document.querySelector('.btn-option[data-key="' + e.key + '"]');
+        if (btn && !btn.disabled) { e.preventDefault(); btn.click(); }
+    } else if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowRight') {
+        var next = document.getElementById('next-btn');
+        if (next && next.style.display !== 'none' && next.style.display !== '') { e.preventDefault(); next.click(); }
+    }
+});

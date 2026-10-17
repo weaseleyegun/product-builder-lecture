@@ -47,6 +47,37 @@ test('points drop with each hint and the hint cost matches', () => {
     assert.deepStrictEqual([0, 1, 2].map(Reveal.nextHintCost), [30, 30, 0]);
 });
 
+test('time attack: points fall linearly from 100 to 20 over the time limit and stay at the floor', () => {
+    const T = Reveal.TIME_LIMIT_MS;
+    assert.strictEqual(Reveal.timePoints(0), 100);
+    assert.strictEqual(Reveal.timePoints(T / 2), 60);
+    assert.strictEqual(Reveal.timePoints(T), 20);
+    assert.strictEqual(Reveal.timePoints(T * 5), 20);
+    assert.strictEqual(Reveal.timePoints(-50), 100);
+    assert.strictEqual(Reveal.timePoints('abc'), 100);
+    let prev = 101;
+    for (let t = 0; t <= T; t += 500) { const p = Reveal.timePoints(t); assert(p <= prev); prev = p; }
+    assert.strictEqual(Reveal.progressAt(T / 4), 0.25);
+});
+
+test('time attack: styleAt gets monotonically clearer and is fully clear at progress 1', () => {
+    for (const mode of Reveal.MODES) {
+        const cfg = Reveal.normalize(mode, { x: 30, y: 40, w: 50, h: 40 });
+        const full = Reveal.styleAt(cfg, 1);
+        assert.deepStrictEqual([full.transform, full.filter, full.mosaicCells, full.mask], ['none', 'none', 0, null], mode);
+        const first = Reveal.styleAt(cfg, 0);
+        assert(first.transform !== 'none' || first.filter !== 'none' || first.mosaicCells > 0 || first.mask, `${mode}: progress 0 must hide something`);
+    }
+    const scale = [0, 0.25, 0.5, 0.75].map((p) => parseFloat(Reveal.styleAt(Reveal.normalize('zoom', {}), p).transform.slice(6)));
+    assert(scale.every((v, i) => i === 0 || v < scale[i - 1]));
+    const cells = [0, 0.3, 0.6, 0.9].map((p) => Reveal.styleAt(Reveal.normalize('mosaic', {}), p).mosaicCells);
+    assert(cells.every((v, i) => i === 0 || v > cells[i - 1]));
+    const blur = [0, 0.3, 0.6].map((p) => parseFloat(Reveal.styleAt(Reveal.normalize('blur', {}), p).filter.slice(5)));
+    assert(blur.every((v, i) => i === 0 || v < blur[i - 1]));
+    assert.deepStrictEqual(Reveal.styleAt(null, 0).filter, 'none');
+    assert.deepStrictEqual(Reveal.styleAt(Reveal.normalize('blur', {}), 'x'), Reveal.styleAt(Reveal.normalize('blur', {}), 0));
+});
+
 // ── 초안 검증: 공개 방식 필드 ──
 const long = '이'.repeat(320);
 const imgQuiz = (patch = {}, qpatch = {}) => ({
