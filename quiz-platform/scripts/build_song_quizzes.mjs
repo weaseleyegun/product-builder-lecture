@@ -15,6 +15,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SONG_QUIZZES } from '../content/song_quizzes.mjs';
+import { SONG_QUIZZES_B } from '../content/song_quizzes_b.mjs';
 import { validateQuizDraft } from '../src/quality/validate.js';
 import { normalizeText, isBlocked } from '../src/quality/constants.js';
 
@@ -26,7 +27,7 @@ const cmd = args[0];
 const onlyArg = (args.find((a) => a.startsWith('--only=')) || '').slice(7);
 const dry = args.includes('--dry');
 const allowWeak = args.includes('--allow-weak');
-const quizzes = SONG_QUIZZES.filter((q) => !onlyArg || q.key === onlyArg);
+const quizzes = [...SONG_QUIZZES, ...SONG_QUIZZES_B].filter((q) => !onlyArg || q.key === onlyArg);
 
 const cache = existsSync(CACHE) ? JSON.parse(readFileSync(CACHE, 'utf8')) : {};
 const save = () => { mkdirSync(dirname(CACHE), { recursive: true }); writeFileSync(CACHE, JSON.stringify(cache, null, 1)); };
@@ -184,7 +185,8 @@ function buildDraft(q) {
         };
     });
     const artists = [...new Set(songs.map((s) => s.answer.split(' - ')[0]))].slice(0, 8).join(', ');
-    const description = `${q.blurb} 이 퀴즈에는 ${songs.length}곡이 들어 있고 ${artists} 등의 곡이 나옵니다. 문제마다 공식 영상의 약 10초 구간만 재생되며, 네 개의 보기 중 알맞은 곡을 고르면 됩니다. 라운드는 곡 수에 맞춰 골라서 도전할 수 있고, 틀린 문제는 결과 화면에서 정답을 확인할 수 있습니다. 노래는 YouTube 공식 플레이어로 재생되므로 영상 소유자의 설정에 따라 일부 곡은 재생되지 않을 수 있습니다. 친구와 같은 라운드를 풀고 점수를 비교해 보는 것도 좋습니다.`;
+    const sample = songs.slice(0, 6).map((s) => s.answer.split(' - ').slice(1).join(' - ')).join(', ');
+    const description = `${q.blurb} 이 퀴즈에는 ${songs.length}곡이 들어 있고 ${artists} 등의 곡이 나옵니다. 문제로 나오는 곡의 예로는 ${sample} 같은 곡이 있습니다. 문제마다 공식 영상의 약 10초 구간만 재생되며, 네 개의 보기 중 알맞은 곡을 고르면 됩니다. 라운드는 곡 수에 맞춰 골라서 도전할 수 있고, 틀린 문제는 결과 화면에서 정답을 확인할 수 있습니다. 노래는 YouTube 공식 플레이어로 재생되므로 영상 소유자의 설정에 따라 일부 곡은 재생되지 않을 수 있습니다. 친구와 같은 라운드를 풀고 점수를 비교해 보는 것도 좋습니다.`;
     return { title: q.title, description, questions };
 }
 
