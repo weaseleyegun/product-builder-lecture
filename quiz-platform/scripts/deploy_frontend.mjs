@@ -22,6 +22,29 @@ const FORBIDDEN_NAMES = /(^|[\\/])(\.dev\.vars|\.env.*|wrangler\.toml|package(-l
 const SECRET_PATTERNS = [/ADMIN_PASSWORD/, /AGENT_PASSWORD/, /service_role/, /sb_secret_/, /BEGIN (RSA |EC )?PRIVATE KEY/];
 
 const stage = mkdtempSync(join(tmpdir(), 'quizrank-site-'));
+// 배포 직후 핵심 페이지가 정상(200, 오류 문구 없음)인지 확인한다. Pages Function 예외(1101 등)를 바로 알아챈다.
+async function smokeTest() {
+    await new Promise((r) => setTimeout(r, 6000));   // 배포 반영 대기
+    const API = 'https://quiz-platform-worker.rlaehrjs03.workers.dev';
+    const urls = ['https://quiz-rank.com/', 'https://quiz-rank.com/quiz-list', 'https://quiz-rank.com/sitemap.xml'];
+    try {
+        const list = await (await fetch(API + '/api/daily-quiz?sort=latest')).json();
+        if (list[0]) urls.push('https://quiz-rank.com/quiz-play?id=' + encodeURIComponent(list[0].slug || list[0].id));
+        const wc = await (await fetch(API + '/api/worldcups?sort=latest')).json();
+        if (wc[0]) urls.push('https://quiz-rank.com/worldcup-play?id=' + encodeURIComponent(wc[0].slug || wc[0].id));
+    } catch { /* API 조회 실패 시 정적 페이지만 확인 */ }
+    let bad = 0;
+    for (const u of urls) {
+        try {
+            const res = await fetch(u, { redirect: 'follow' });
+            const text = (await res.text()).slice(0, 400);
+            if (res.status !== 200 || /^error code: \d+/.test(text)) { bad++; console.error(`❌ 배포 점검 실패: ${u} → ${res.status} ${text.slice(0, 40)}`); }
+        } catch (e) { bad++; console.error(`❌ 배포 점검 실패: ${u} → ${e.message}`); }
+    }
+    console.log(bad ? `⚠️ 배포 점검: ${bad}개 페이지 이상` : `✅ 배포 점검 통과 (${urls.length}개 페이지)`);
+    if (bad) process.exitCode = 2;
+}
+
 try {
     for (const f of readdirSync(root)) {
         if (statSync(join(root, f)).isFile() && PUBLIC_ROOT_FILES(f)) cpSync(join(root, f), join(stage, f));
@@ -60,6 +83,7 @@ try {
         } else {
             const r = spawnSync('npx', ['wrangler', 'pages', 'deploy', stage, '--project-name', 'quizrank', '--branch', 'master', '--commit-dirty=true'], { stdio: 'inherit', shell: true, cwd: root });
             process.exitCode = r.status ?? 1;
+            if (r.status === 0) await smokeTest();
         }
     }
 } finally {

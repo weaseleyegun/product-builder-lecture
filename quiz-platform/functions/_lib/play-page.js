@@ -4,7 +4,28 @@
 // - 없는/숨겨진 콘텐츠: 404 상태 + noindex (soft-404 방지)
 // - API 장애: 정적 페이지를 그대로 반환 (페이지는 항상 열린다)
 
-import { API, buildMeta, escapeAttr, isValidId } from './seo.js';
+import { API, SITE, buildMeta, escapeAttr, isValidId } from './seo.js';
+
+const LISTS = {
+    quiz: { path: '/api/daily-quiz?sort=latest', page: '/quiz-play', label: '다른 퀴즈 풀어보기', listPath: '/quiz-list', home: '퀴즈' },
+    worldcup: { path: '/api/worldcups?sort=latest', page: '/worldcup-play', label: '다른 월드컵 즐기기', listPath: '/worldcup-list', home: '월드컵' },
+};
+
+// 검색엔진이 따라갈 수 있는 "다른 콘텐츠" 링크 목록(서버에서 HTML로 넣는다). 현재 항목은 빼고, 항목마다 시작 위치를 달리해 링크가 한곳에 몰리지 않게 한다.
+async function relatedHtml(kind, currentKey) {
+    const L = LISTS[kind];
+    try {
+        const r = await fetch(API + L.path, { cf: { cacheTtl: 600, cacheEverything: true } });
+        if (!r.ok) return '';
+        const all = (await r.json()).filter((x) => x && x.title && (x.slug || x.id) && (x.slug || x.id) !== currentKey && (kind === 'quiz' || !/티어|등급|랭킹|리스트/.test(x.title)));
+        if (!all.length) return '';
+        const seed = Array.from(String(currentKey)).reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+        const start = seed % all.length;
+        const picked = Array.from({ length: Math.min(6, all.length) }, (_, i) => all[(start + i) % all.length]);
+        const items = picked.map((x) => `<li><a href="${SITE}${L.page}?id=${encodeURIComponent(x.slug || x.id)}">${escapeAttr(String(x.title).replace(/ — .*/, ''))}</a></li>`).join('');
+        return `<nav class="related-links" aria-label="${L.label}"><h2>${L.label}</h2><ul>${items}</ul><a class="related-more" href="${SITE}${L.listPath}">전체 보기 →</a></nav>`;
+    } catch { return ''; }
+}
 
 const ENDPOINTS = {
     quiz: (id) => `/api/quiz-play?id=${encodeURIComponent(id)}&limit=1`,
@@ -41,6 +62,26 @@ export async function renderPlayPage(context, kind) {
     }
 
     const m = buildMeta(kind, item);
+    const related = await relatedHtml(kind, item.slug || item.id);
+    const shownTitle = String(item.title || '').trim();
+    const ld = {
+        '@context': 'https://schema.org',
+        '@type': 'WebPage',
+        name: shownTitle,
+        description: m.description,
+        url: m.canonical,
+        inLanguage: 'ko-KR',
+        isPartOf: { '@type': 'WebSite', name: 'Quiz-Rank.com', url: SITE },
+        breadcrumb: {
+            '@type': 'BreadcrumbList',
+            itemListElement: [
+                { '@type': 'ListItem', position: 1, name: '홈', item: SITE + '/' },
+                { '@type': 'ListItem', position: 2, name: LISTS[kind].home, item: SITE + LISTS[kind].listPath },
+                { '@type': 'ListItem', position: 3, name: shownTitle, item: m.canonical },
+            ],
+        },
+    };
+    const ldJson = JSON.stringify(ld).replace(/</g, '\\u003c');
     const set = (selector, attr, value) => rewriter.on(selector, { element(e) { e.setAttribute(attr, value); } });
     rewriter.on('title', { element(e) { e.setInnerContent(m.title); } });          // setInnerContent는 텍스트를 이스케이프한다
     set('meta[name="description"]', 'content', m.description);
@@ -55,5 +96,7 @@ export async function renderPlayPage(context, kind) {
         set('meta[name="twitter:image"]', 'content', m.image);
         rewriter.on('meta[property="og:image:width"], meta[property="og:image:height"]', { element(e) { e.remove(); } });
     }
+    rewriter.on('head', { element(e) { e.append(`<script type="application/ld+json">${ldJson}</script>`, { html: true }); } });
+    if (related) rewriter.on('footer', { element(e) { e.before(related, { html: true }); } });
     return rewriter.transform(new Response(response.body, { status: response.status, headers }));
 }

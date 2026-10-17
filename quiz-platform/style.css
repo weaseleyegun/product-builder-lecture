@@ -513,3 +513,12 @@ body .round-btn.challenge-pick::after { content: '친구와 같은 길이'; posi
 .daily-right { display: flex; align-items: center; gap: 0.7rem; }
 .daily-chip { background: rgba(251, 191, 36, 0.18); color: #fbbf24; border: 1px solid rgba(251, 191, 36, 0.4); border-radius: 999px; padding: 0.25rem 0.75rem; font-size: 0.85rem; font-weight: 800; white-space: nowrap; }
 .daily-cta { font-weight: 800; white-space: nowrap; }
+
+/* ── 다른 콘텐츠 링크 (서버가 상세 페이지 하단에 넣는다) ── */
+.related-links { max-width: 1360px; margin: 3rem auto 0; padding: 1.4rem 1.25rem 0; border-top: 1px solid var(--border-color); }
+.related-links h2 { font-size: 1.1rem; font-weight: 800; margin-bottom: 0.9rem; }
+.related-links ul { list-style: none; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.related-links li a { display: inline-block; padding: 0.45rem 0.95rem; border-radius: 999px; background: var(--card-bg); border: 1px solid var(--border-color); color: var(--text-color); text-decoration: none; font-size: 0.9rem; transition: border-color 0.2s, color 0.2s; }
+.related-links li a:hover { border-color: var(--primary-color); color: var(--primary-color); }
+.related-more { display: inline-block; margin-top: 0.9rem; color: var(--text-muted); text-decoration: none; font-size: 0.9rem; font-weight: 700; }
+.related-more:hover { color: var(--primary-color); }
