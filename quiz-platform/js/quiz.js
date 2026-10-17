@@ -312,6 +312,21 @@ function finishReveal() {
     if (btn) btn.style.display = 'none';
 }
 
+// 노래 문제: 정답을 고르기 전에는 화면을 가리고 소리만 듣게 한다(영상 제목·썸네일로 정답이 드러나지 않도록). 정답 후 걷어낸다.
+function setVideoCover(on) {
+    var holder = document.querySelector('.yt-placeholder');
+    if (!holder) return;
+    var cover = document.getElementById('video-cover');
+    if (!cover) {
+        cover = document.createElement('div');
+        cover.id = 'video-cover';
+        cover.style.cssText = 'position:absolute;inset:0;z-index:5;display:none;flex-direction:column;align-items:center;justify-content:center;gap:0.6rem;background:linear-gradient(135deg,#1e1b4b,#4c1d95);color:#fff;text-align:center;padding:1rem;';
+        cover.innerHTML = '<div style="font-size:3rem;">🎧</div><div style="font-size:1.2rem;font-weight:800;">소리만 듣고 맞혀 보세요!</div><div style="font-size:0.9rem;opacity:0.8;">정답을 고르면 영상이 공개됩니다</div>';
+        holder.appendChild(cover);
+    }
+    cover.style.display = on ? 'flex' : 'none';
+}
+
 // Display a quiz question and set up the YouTube player
 function loadQuestion(index) {
     if (typeof resetMultiplayerRound === 'function') resetMultiplayerRound();
@@ -374,11 +389,13 @@ function loadQuestion(index) {
             imagePlayer.style.display = 'none';
             if (mediaControls) mediaControls.style.display = 'flex';
 
-            // YouTube 정책: 임베드 플레이어를 가리거나 흐리게 하지 않는다 (영상은 항상 그대로 보인다)
+            // 영상은 아래 setVideoCover 로 정답 선택 전까지 가린다(소리만 듣고 맞히기). 플레이어 자체는 그대로 재생된다
             playerDiv.style.filter = 'none';
             playerDiv.style.opacity = '1';
             playerDiv.style.pointerEvents = 'auto';
+            setVideoCover(true);
         }
+        if (isText || isImage) setVideoCover(false);
 
         var existingLink = document.querySelector('.youtube-link-reveal');
         if (existingLink) existingLink.remove();
@@ -504,6 +521,12 @@ function showAnswerResult(isCorrect) {
         playerDiv.style.opacity = '1';
         playerDiv.style.filter = 'none';
         playerDiv.style.pointerEvents = 'auto';
+        setVideoCover(false);
+        // 정답을 고른 뒤 영상을 처음부터 다시 재생해 보여 준다
+        if (player && typeof player.seekTo === 'function') {
+            player.seekTo(currentQuestion.startSeconds, true);
+            player.playVideo();
+        }
     }
 
     // Reveal actual metadata to Media Session after answering
