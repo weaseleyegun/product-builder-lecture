@@ -20,7 +20,7 @@
     <meta name="twitter:description" content="이상형 월드컵으로 최고를 가려 보세요. Quiz-Rank.com에서 무료로 플레이할 수 있습니다.">
     <title>이상형 월드컵 플레이 | Quiz-Rank.com</title>
     <meta name="description" content="이상형 월드컵으로 최고를 가려 보세요. Quiz-Rank.com에서 무료로 플레이할 수 있습니다.">
-    <link rel="stylesheet" href="style.css?v=20261017ux9">
+    <link rel="stylesheet" href="style.css?v=20261017sh1">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
     <meta name="google-adsense-account" content="ca-pub-7525260897274073">
     <!-- Google AdSense -->
@@ -255,11 +255,14 @@
                             <h3>당신의 선택이 랭킹에 반영되었습니다!</h3>
 
                             <div class="share-buttons">
-                                <button class="btn-share kakao" onclick="shareResult()">💬 카카오톡 공유</button>
+                                <button class="btn-primary btn-share" onclick="shareResult()">📤 친구에게 공유</button>
+                                <button class="btn-secondary btn-share" onclick="copyShareLink()">🔗 링크 복사</button>
+                                <button class="btn-secondary btn-share" onclick="shareToTwitter()">𝕏 공유</button>
                                 <button class="btn-primary btn-share" onclick="location.reload()">🔄 다시 하기</button>
                                 <button class="btn-secondary btn-share" onclick="location.href='index.html'">🏠
                                     홈으로</button>
                             </div>
+                            <p id="share-feedback" style="margin-top: .8rem; font-size: .95rem; color: var(--primary-color);"></p>
                         </div>
                     </div>
 
@@ -290,7 +293,8 @@
     </footer>
 
     <script src="js/utils/theme.js"></script>
-    <script src="js/worldcup.js?v=20261016b"></script>
+    <script src="js/utils/share.js?v=20261017s"></script>
+    <script src="js/worldcup.js?v=20261017b"></script>
 </body>
 
 </html>

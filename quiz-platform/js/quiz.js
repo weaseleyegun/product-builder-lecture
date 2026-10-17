@@ -113,6 +113,8 @@ async function fetchQuizData() {
             else roundHeading.innerText = '🎵 노래 맞추기 퀴즈';
         }
 
+        showChallengeBanner();
+
         // Update round selection screen
         document.getElementById('round-quiz-title').innerText = quizTitle + ' (' + allQuizQuestions.length + '문제 보유)';
         document.getElementById('round-available').innerText = '현재 ' + allQuizQuestions.length + '문제를 사용할 수 있습니다.';
@@ -800,6 +802,11 @@ function showResult() {
         : '';
     var rateEl = document.getElementById('result-rate');
     if (rateEl) rateEl.innerText = rateText;
+    if (challenge) {
+        var vs = document.getElementById('challenge-result');
+        if (!vs) { vs = document.createElement('p'); vs.id = 'challenge-result'; vs.style.cssText = 'font-size:1.05rem;font-weight:700;margin:0.2rem 0 0.8rem;'; document.getElementById('final-score').parentNode.parentNode.insertBefore(vs, document.getElementById('result-rate')); }
+        vs.textContent = score > challenge.score ? '🎉 친구(' + challenge.score + '점)를 이겼어요!' : score === challenge.score ? '🤝 친구(' + challenge.score + '점)와 무승부예요!' : '😤 친구(' + challenge.score + '점)에게 졌어요. 다시 도전해 볼까요?';
+    }
     // 정답률에 맞는 한마디
     if (rateEl && totalAnswered > 0) {
         var rate = correctCount / totalAnswered;
@@ -819,21 +826,38 @@ function showResult() {
     }
 }
 
-// 결과 공유: 지원하는 기기에서는 공유 창, 아니면 링크 복사 (퀴즈 주소만 공유한다)
-window.shareResult = function () {
+// 결과 공유: 점수와 문제 수를 주소에 담아 보내면, 친구가 열었을 때 "N점을 이겨 보세요" 도전장이 보인다.
+function buildShareData() {
     var total = correctCount + incorrectCount;
-    var url = location.origin + '/quiz-play?id=' + encodeURIComponent(rawQuizId || '');
-    var text = '「' + quizTitle + '」 ' + total + '문제 중 ' + correctCount + '문제를 맞혔어요! 도전해 보세요.';
-    var feedback = document.getElementById('share-feedback');
-    var done = function (msg) { if (feedback) feedback.textContent = msg; };
-    if (navigator.share) {
-        navigator.share({ title: quizTitle, text: text, url: url }).catch(function () { /* 사용자가 취소 */ });
-    } else if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text + ' ' + url).then(function () { done('결과와 링크를 복사했어요!'); }, function () { done('복사에 실패했어요. 주소창의 링크를 공유해 주세요.'); });
-    } else {
-        done('주소창의 링크를 복사해 공유해 주세요.');
-    }
-};
+    var rate = total > 0 ? Math.round((correctCount / total) * 100) : 0;
+    var n = activeQuizData ? activeQuizData.length : total;
+    var url = location.origin + '/quiz-play?id=' + encodeURIComponent(rawQuizId || '') + '&c=' + Math.max(0, parseInt(score, 10) || 0) + '&n=' + n;
+    var text = '「' + quizTitle + '」 ' + n + '문제에서 ' + score + '점(정답률 ' + rate + '%)! 나를 이길 수 있을까요?';
+    return { title: quizTitle, text: text, url: url };
+}
+function shareMsg(msg) { var f = document.getElementById('share-feedback'); if (f) f.textContent = msg; }
+window.shareResult = function () { QRShare.nativeShare(buildShareData(), shareMsg); };
+window.copyShareLink = function () { QRShare.copyLink(buildShareData(), shareMsg); };
+window.shareToTwitter = function () { QRShare.twitter(buildShareData()); };
+
+// 친구가 보낸 도전장(?c=점수&n=문제 수): 시작 화면에 보여 주고, 결과 화면에서 점수를 비교한다.
+var challenge = (function () {
+    var c = parseInt(urlParams.get('c'), 10), n = parseInt(urlParams.get('n'), 10);
+    if (!isFinite(c) || c < 0 || c > 99999 || !isFinite(n) || n < 1 || n > 500) return null;
+    return { score: c, count: n };
+})();
+function showChallengeBanner() {
+    if (!challenge) return;
+    var prompt = document.getElementById('round-prompt');
+    if (!prompt || document.getElementById('challenge-banner')) return;
+    var box = document.createElement('div');
+    box.id = 'challenge-banner';
+    box.textContent = '🔥 친구가 ' + challenge.count + '문제에서 ' + challenge.score + '점을 받았어요! 이길 수 있을까요?';
+    prompt.parentNode.insertBefore(box, prompt);
+    document.querySelectorAll('.round-btn').forEach(function (btn) {
+        if (parseInt(btn.getAttribute('data-count'), 10) === challenge.count) btn.classList.add('challenge-pick');
+    });
+}
 
 // Audio controller global functions
 window.playAudio = function () {

@@ -494,3 +494,10 @@ body .worldcup-container { width: 100%; }
     .admin-search { width: 100%; min-width: 0; }
     .admin-panel-box { padding: 1rem; }
 }
+
+/* ── 공유 · 도전장 ─────────────────────────── */
+.share-row { display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: center; }
+.share-row button { padding: 0.7rem 1.2rem; border-radius: 999px; font-weight: 700; font-size: 0.95rem; }
+#challenge-banner { margin: 0 auto 1.4rem; max-width: 640px; padding: 0.85rem 1.1rem; border-radius: 14px; font-weight: 700; background: linear-gradient(135deg, rgba(139, 92, 246, 0.25), rgba(45, 212, 191, 0.18)); border: 1px solid var(--primary-color); }
+body .round-btn.challenge-pick { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(45, 212, 191, 0.35); position: relative; }
+body .round-btn.challenge-pick::after { content: '친구와 같은 길이'; position: absolute; top: -0.65rem; left: 50%; transform: translateX(-50%); background: var(--accent); color: #0f0f16; font-size: 0.68rem; font-weight: 800; padding: 0.05rem 0.5rem; border-radius: 999px; white-space: nowrap; }

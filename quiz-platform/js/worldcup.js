@@ -182,11 +182,18 @@ function showWinner(winner) {
     document.getElementById('result-screen').style.display = 'block';
 }
 
-// Share result (placeholder)
-window.shareResult = function () {
+// 결과 공유: 우승 후보와 월드컵 주소
+function worldcupShareData() {
     var winnerName = document.getElementById('winner-name').innerText;
-    alert('[모의 공유] 제가 선택한 우승자는 \'' + winnerName + '\' 입니다!');
-};
+    var titleEl = document.getElementById('setup-title');
+    var title = titleEl ? titleEl.innerText : '이상형 월드컵';
+    var id = new URLSearchParams(location.search).get('id') || '';
+    return { title: title, text: '「' + title + '」 내 우승은 \'' + winnerName + '\'! 너의 선택은?', url: location.origin + '/worldcup-play?id=' + encodeURIComponent(id) };
+}
+function wcShareMsg(msg) { var f = document.getElementById('share-feedback'); if (f) f.textContent = msg; }
+window.shareResult = function () { QRShare.nativeShare(worldcupShareData(), wcShareMsg); };
+window.copyShareLink = function () { QRShare.copyLink(worldcupShareData(), wcShareMsg); };
+window.shareToTwitter = function () { QRShare.twitter(worldcupShareData()); };
 
 // Initialize on page load
 document.addEventListener('DOMContentLoaded', function () {

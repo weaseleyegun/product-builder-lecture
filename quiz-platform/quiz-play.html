@@ -20,7 +20,7 @@
     <meta name="twitter:description" content="정답 해설이 있는 퀴즈를 풀어 보세요. Quiz-Rank.com에서 무료로 플레이할 수 있습니다.">
     <title>오늘의 퀴즈 플레이 | Quiz-Rank.com</title>
     <meta name="description" content="정답 해설이 있는 퀴즈를 풀어 보세요. Quiz-Rank.com에서 무료로 플레이할 수 있습니다.">
-    <link rel="stylesheet" href="style.css?v=20261017ux9">
+    <link rel="stylesheet" href="style.css?v=20261017sh1">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
     <meta name="google-adsense-account" content="ca-pub-7525260897274073">
     <!-- Google AdSense -->
@@ -353,7 +353,11 @@
                         <button class="btn-secondary large" onclick="location.href='index.html'">메인으로</button>
                     </div>
                     <div style="margin-top: 1rem;">
-                        <button id="share-btn" class="btn-secondary large" onclick="shareResult()">📤 결과 공유하기</button>
+                        <div class="share-row">
+                            <button id="share-btn" class="btn-primary" onclick="shareResult()">📤 친구에게 공유하기</button>
+                            <button class="btn-secondary" onclick="copyShareLink()">🔗 링크 복사</button>
+                            <button class="btn-secondary" onclick="shareToTwitter()">𝕏 공유</button>
+                        </div>
                         <p id="share-feedback" style="margin-top: .6rem; font-size: .95rem; color: var(--primary-color);"></p>
                     </div>
                 </div>
@@ -383,7 +387,8 @@
     <script src="js/utils/theme.js"></script>
     <script src="js/multiplayer.js"></script>
     <script src="js/utils/reveal.js?v=20261017e"></script>
-    <script src="js/quiz.js?v=20261017i"></script>
+    <script src="js/utils/share.js?v=20261017s"></script>
+    <script src="js/quiz.js?v=20261017j"></script>
     <script>
         function setInputMode(mode) {
             if (typeof currentMode !== 'undefined') {
