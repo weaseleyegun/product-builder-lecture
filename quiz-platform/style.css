@@ -416,3 +416,22 @@ body .yt-placeholder.is-image #time-hud { width: 100%; max-width: 880px; margin:
 body .round-btn.disabled { opacity: 0.3; filter: grayscale(1); }
 
 body .worldcup-container { width: 100%; }
+
+/* ── 노래 문제 가림막: 재생 중일 때 움직이는 이퀄라이저·펄스 ── */
+#video-cover { flex-direction: column; overflow: hidden; }
+#video-cover .vc-icon { position: relative; width: 96px; height: 96px; display: flex; align-items: center; justify-content: center; margin-bottom: 0.4rem; }
+#video-cover .vc-note { font-size: 3rem; position: relative; z-index: 1; }
+#video-cover .vc-ring { position: absolute; inset: 0; border-radius: 50%; border: 2px solid rgba(167, 139, 250, 0.55); opacity: 0; }
+#video-cover .vc-title { font-size: 1.25rem; font-weight: 800; }
+#video-cover .vc-sub { font-size: 0.9rem; opacity: 0.75; }
+#video-cover .vc-eq { display: flex; align-items: flex-end; justify-content: center; gap: 4px; height: 64px; width: min(80%, 420px); margin: 0.9rem 0 0.7rem; }
+#video-cover .vc-eq i { flex: 1; height: 8%; min-width: 3px; border-radius: 3px 3px 0 0; background: linear-gradient(to top, #8b5cf6, #2dd4bf); opacity: 0.55; animation: vcBar 0.8s ease-in-out infinite alternate; animation-play-state: paused; }
+#video-cover.playing .vc-eq i { animation-play-state: running; opacity: 1; }
+#video-cover.playing .vc-note { animation: vcPulse 0.9s ease-in-out infinite; }
+#video-cover.playing .vc-ring { animation: vcRing 1.8s ease-out infinite; }
+#video-cover.playing .vc-ring.r2 { animation-delay: 0.9s; }
+@keyframes vcBar { from { height: 8%; } to { height: var(--peak, 80%); } }
+@keyframes vcPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.18); } }
+@keyframes vcRing { 0% { transform: scale(0.7); opacity: 0.8; } 100% { transform: scale(1.9); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { #video-cover.playing .vc-eq i, #video-cover.playing .vc-note, #video-cover.playing .vc-ring { animation: none; } }
+@media (max-width: 600px) { #video-cover .vc-eq { height: 44px; } #video-cover .vc-icon { width: 72px; height: 72px; } #video-cover .vc-note { font-size: 2.2rem; } }

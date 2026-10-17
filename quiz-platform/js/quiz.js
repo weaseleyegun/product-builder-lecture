@@ -369,11 +369,21 @@ function setVideoCover(on) {
     if (!cover) {
         cover = document.createElement('div');
         cover.id = 'video-cover';
-        cover.style.cssText = 'position:absolute;inset:0;z-index:5;display:none;flex-direction:column;align-items:center;justify-content:center;gap:0.6rem;background:linear-gradient(135deg,#1e1b4b,#4c1d95);color:#fff;text-align:center;padding:1rem;';
-        cover.innerHTML = '<div style="font-size:3rem;">🎧</div><div style="font-size:1.2rem;font-weight:800;">소리만 듣고 맞혀 보세요!</div><div style="font-size:0.9rem;opacity:0.8;">정답을 고르면 영상이 공개됩니다</div>';
+        cover.style.cssText = 'position:absolute;inset:0;z-index:5;display:none;flex-direction:column;align-items:center;justify-content:center;gap:0.3rem;background:linear-gradient(135deg,#1e1b4b,#4c1d95);color:#fff;text-align:center;padding:1rem;';
+        // YouTube 임베드의 실제 음원 데이터는 읽을 수 없으므로, 재생 중일 때만 움직이는 이퀄라이저·펄스 연출을 보여 준다.
+        var bars = '';
+        for (var i = 0; i < 28; i++) {
+            var dur = (0.5 + Math.random() * 0.7).toFixed(2), delay = (Math.random() * -1.2).toFixed(2), peak = (45 + Math.random() * 55).toFixed(0);
+            bars += '<i style="animation-duration:' + dur + 's;animation-delay:' + delay + 's;--peak:' + peak + '%"></i>';
+        }
+        cover.innerHTML = '<div class="vc-icon"><span class="vc-ring"></span><span class="vc-ring r2"></span><span class="vc-note">🎧</span></div>' +
+            '<div class="vc-title">소리만 듣고 맞혀 보세요!</div>' +
+            '<div class="vc-eq" aria-hidden="true">' + bars + '</div>' +
+            '<div class="vc-sub">정답을 고르면 영상이 공개됩니다</div>';
         holder.appendChild(cover);
     }
     cover.style.display = on ? 'flex' : 'none';
+    if (on) cover.classList.remove('playing');   // 새 문제는 재생이 시작되면 다시 움직인다
 }
 
 // 문제 진행 막대
@@ -565,11 +575,15 @@ function onPlayerReady(event) {
 // Auto-pause when segment ends
 function onPlayerStateChange(event) {
     var question = activeQuizData[currentQuestionIndex];
+    var vc = document.getElementById('video-cover');
+    if (vc) vc.classList.toggle('playing', event.data == YT.PlayerState.PLAYING);
     if (event.data == YT.PlayerState.PLAYING) {
         var duration = question.endSeconds - question.startSeconds;
         clearTimeout(playTimer);
         playTimer = setTimeout(function () {
             player.pauseVideo();
+            var c2 = document.getElementById('video-cover');
+            if (c2) c2.classList.remove('playing');
         }, duration * 1000);
     }
 }
