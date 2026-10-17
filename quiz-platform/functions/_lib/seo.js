@@ -8,6 +8,7 @@ const SITE_NAME = 'Quiz-Rank.com';
 const DEFAULTS = {
     quiz: { path: '/quiz-play', description: '정답 해설이 있는 퀴즈를 풀어 보세요. Quiz-Rank.com에서 무료로 플레이할 수 있습니다.' },
     worldcup: { path: '/worldcup-play', description: '이상형 월드컵으로 최고를 가려 보세요. Quiz-Rank.com에서 무료로 플레이할 수 있습니다.' },
+    balance: { path: '/balance-play', description: '둘 중 하나를 고르고, 다른 사람들은 무엇을 골랐는지 비율로 확인해 보세요. Quiz-Rank.com에서 무료로 플레이할 수 있습니다.' },
 };
 
 // 쿼리의 id(UUID 또는 slug)로 허용하는 모양

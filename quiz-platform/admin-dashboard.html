@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex">
     <title>관리자 대시보드 | QuizRank</title>
-    <link rel="stylesheet" href="style.css?v=20261017pf2">
+    <link rel="stylesheet" href="style.css?v=20261017b1">
     <link rel="icon"
         href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⚙️</text></svg>">
 </head>
@@ -42,6 +42,15 @@
             <div id="draft-list"><p class="admin-muted">초안을 불러오는 중...</p></div>
         </section>
 
+        <!-- 밸런스 게임 (관리자 전용: 초안은 여기서 검수 후 공개) -->
+        <section id="balance-section" class="admin-panel-box" style="display: none;">
+            <div class="admin-panel-head">
+                <h3>⚖️ 밸런스 게임 <span id="balance-count" class="admin-count"></span></h3>
+                <p>초안은 공개 전까지 사이트 어디에도 보이지 않습니다. 사진과 문항을 확인하고 <b>공개</b>하세요. 공개한 뒤에도 <b>숨김</b>으로 되돌릴 수 있습니다.</p>
+            </div>
+            <div id="balance-list"><p class="admin-muted">불러오는 중...</p></div>
+        </section>
+
         <section class="admin-panel-box">
             <div class="admin-toolbar">
                 <div class="admin-tabs" role="tablist">
@@ -64,7 +73,7 @@
     <script src="js/utils/config.js"></script>
     <script src="js/utils/theme.js"></script>
     <script src="js/utils/reveal.js?v=20261017e"></script>
-    <script src="js/admin.js?v=20261017d"></script>
+    <script src="js/admin.js?v=20261017b1"></script>
 </body>
 
 </html>

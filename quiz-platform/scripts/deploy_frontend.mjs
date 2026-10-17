@@ -26,12 +26,14 @@ const stage = mkdtempSync(join(tmpdir(), 'quizrank-site-'));
 async function smokeTest() {
     await new Promise((r) => setTimeout(r, 6000));   // 배포 반영 대기
     const API = 'https://quiz-platform-worker.rlaehrjs03.workers.dev';
-    const urls = ['https://quiz-rank.com/', 'https://quiz-rank.com/quiz-list', 'https://quiz-rank.com/sitemap.xml'];
+    const urls = ['https://quiz-rank.com/', 'https://quiz-rank.com/quiz-list', 'https://quiz-rank.com/balance-list', 'https://quiz-rank.com/sitemap.xml'];
     try {
         const list = await (await fetch(API + '/api/daily-quiz?sort=latest')).json();
         if (list[0]) urls.push('https://quiz-rank.com/quiz-play?id=' + encodeURIComponent(list[0].slug || list[0].id));
         const wc = await (await fetch(API + '/api/worldcups?sort=latest')).json();
         if (wc[0]) urls.push('https://quiz-rank.com/worldcup-play?id=' + encodeURIComponent(wc[0].slug || wc[0].id));
+        const bal = await (await fetch(API + '/api/balance-games')).json();
+        if (bal[0]) urls.push('https://quiz-rank.com/balance-play?id=' + encodeURIComponent(bal[0].slug || bal[0].id));
     } catch { /* API 조회 실패 시 정적 페이지만 확인 */ }
     let bad = 0;
     for (const u of urls) {

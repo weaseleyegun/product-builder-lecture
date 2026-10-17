@@ -11,6 +11,7 @@ import { handlePlayStart } from './routes/play.js';
 import { handleThumbnail } from './routes/thumb.js';
 import { handleDrafts } from './routes/drafts.js';
 import { handleDailyPick } from './routes/daily.js';
+import { handleBalanceGames, handleBalancePlay, handleBalanceVote, handleBalanceSummary, handleBalanceAdmin } from './routes/balance.js';
 
 export default {
     async fetch(request, env, ctx) {
@@ -62,6 +63,21 @@ export default {
         }
         if (path === '/api/worldcup-play' && method === 'GET') {
             return handleWorldcupPlay(url, supabase);
+        }
+        if (path === '/api/balance-games' && method === 'GET') {
+            return handleBalanceGames(url, supabase);
+        }
+        if (path === '/api/balance-play' && method === 'GET') {
+            return handleBalancePlay(url, supabase);
+        }
+        if (path === '/api/balance-vote' && method === 'POST') {
+            return handleBalanceVote(request, supabase);
+        }
+        if (path === '/api/balance-summary' && method === 'GET') {
+            return handleBalanceSummary(url, supabase);
+        }
+        if (path === '/api/admin/balance' || path.startsWith('/api/admin/balance/')) {
+            return handleBalanceAdmin(request, url, supabase, env);
         }
         if (path === '/api/user-created-content' && method === 'POST') {
             return handleUserCreatedContent(request, supabase, env);

@@ -30,6 +30,11 @@ document.addEventListener('DOMContentLoaded', function () {
         initDrafts();
     }
 
+    // 1-2. 밸런스 게임 (관리자 전용): 문항·사진을 보고 공개/숨김
+    if (document.getElementById('balance-list') && userEmail === 'agent@quizrank.com') {
+        initBalance();
+    }
+
     function escHtml(s) {
         return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
             return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -190,6 +195,84 @@ document.addEventListener('DOMContentLoaded', function () {
             btn.disabled = true;
             try {
                 const res = await fetch(API_BASE_URL + '/api/admin/drafts/' + kind + '/' + id + '/' + act, {
+                    method: 'POST',
+                    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+                    body: body
+                });
+                if (res.status === 401) { alert('로그인 세션이 만료되었습니다. 다시 로그인해 주세요.'); sessionStorage.removeItem('sb_access_token'); location.href = 'admin-login.html'; return; }
+                if (!res.ok) throw new Error((await res.json().catch(function () { return {}; })).error || ('HTTP ' + res.status));
+                await load();
+            } catch (e) {
+                alert('처리 실패: ' + e.message);
+                btn.disabled = false;
+            }
+        });
+
+        load();
+    }
+
+    async function initBalance() {
+        const section = document.getElementById('balance-section');
+        const listEl = document.getElementById('balance-list');
+        const countEl = document.getElementById('balance-count');
+        section.style.display = 'block';
+        const STATUS = { draft: '초안', published: '공개 중', hidden: '숨김' };
+
+        function questionHtml(q, i) {
+            const opts = (q.options || []).map(function (o) {
+                const img = String(o.image_url || '').indexOf('https://') === 0 ? '<img src="' + escHtml(o.image_url) + '" alt="" loading="lazy">' : '';
+                return '<span class="bal-admin-opt">' + img + '<em>' + escHtml(o.label) + '</em></span>';
+            }).join('');
+            return '<div class="bal-admin-q"><div class="bal-admin-prompt">Q' + (i + 1) + '. ' + escHtml(q.prompt) + (q.pick_count > 1 ? ' <small>(' + q.pick_count + '개 선택)</small>' : '') + '</div><div class="bal-admin-opts">' + opts + '</div></div>';
+        }
+
+        async function load() {
+            listEl.innerHTML = '<p class="admin-muted">불러오는 중...</p>';
+            try {
+                const res = await fetch(API_BASE_URL + '/api/admin/balance', { headers: { Authorization: 'Bearer ' + token } });
+                if (res.status === 401) {
+                    sessionStorage.removeItem('sb_access_token');
+                    listEl.innerHTML = '<p style="color: #ff6b6b;">로그인 세션이 만료되었습니다. 다시 로그인해 주세요.</p>';
+                    return;
+                }
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const games = await res.json();
+                const pending = games.filter(function (g) { return g.status === 'draft'; }).length;
+                countEl.textContent = '(초안 ' + pending + '개 · 전체 ' + games.length + '개)';
+                if (!games.length) { listEl.innerHTML = '<p class="admin-muted">아직 밸런스 게임이 없습니다.</p>'; return; }
+                listEl.innerHTML = games.map(function (g) {
+                    const plays = Number(g.play_count || 0);
+                    const actions = (g.status === 'published'
+                        ? '<a class="admin-btn ghost" href="balance-play.html?id=' + encodeURIComponent(g.slug || g.id) + '" target="_blank" rel="noopener">보기</a><button class="admin-btn danger" data-act="hide" data-id="' + escHtml(g.id) + '">숨김</button>'
+                        : '<button class="admin-btn" data-act="publish" data-id="' + escHtml(g.id) + '">공개</button>');
+                    return '<div class="draft-card">' +
+                        '<div class="dc-meta"><span class="bal-status ' + escHtml(g.status) + '">' + escHtml(STATUS[g.status] || g.status) + '</span> · 문항 ' + g.question_count + '개 · ' + (plays ? '▶ ' + plays.toLocaleString() + '회 · ' : '') + escHtml((g.created_at || '').slice(0, 16).replace('T', ' ')) + '</div>' +
+                        '<div class="dc-title">' + escHtml(g.title) + '</div>' +
+                        '<div class="dc-desc">' + escHtml((g.description || '').slice(0, 300)) + '</div>' +
+                        '<details class="bal-admin-details"><summary>문항·사진 ' + g.question_count + '개 보기</summary>' + (g.questions || []).map(questionHtml).join('') + '</details>' +
+                        '<div class="dc-actions">' + actions + '</div>' +
+                        '</div>';
+                }).join('');
+            } catch (e) {
+                listEl.innerHTML = '<p style="color: #ff6b6b;">불러오지 못했습니다: ' + escHtml(e.message) + '</p>';
+            }
+        }
+
+        listEl.addEventListener('click', async function (ev) {
+            const btn = ev.target.closest('button[data-act]');
+            if (!btn) return;
+            const act = btn.dataset.act, id = btn.dataset.id;
+            let body;
+            if (act === 'hide') {
+                const reason = prompt('숨김 사유를 입력하세요 (선택, 200자 이내)');
+                if (reason === null) return;
+                body = JSON.stringify({ reason: reason.trim() });
+            } else if (!confirm('이 밸런스 게임을 사이트에 공개할까요?')) {
+                return;
+            }
+            btn.disabled = true;
+            try {
+                const res = await fetch(API_BASE_URL + '/api/admin/balance/' + id + '/' + act, {
                     method: 'POST',
                     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
                     body: body

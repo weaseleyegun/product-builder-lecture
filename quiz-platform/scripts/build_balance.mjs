@@ -1,0 +1,186 @@
+// build_balance.mjs - content/balance_sets.mjs 의 밸런스 게임을 만든다.
+//
+//   node scripts/build_balance.mjs preview [--only=slug]   사진을 내려받아 줄이고, 질문별 컨택트 시트(PNG)를 만든다 (DB·저장소는 건드리지 않음)
+//   node scripts/build_balance.mjs submit  [--only=slug]   사진을 저장소(ugc-images)에 올리고, 초안(status=draft)으로 등록한다. 공개는 대시보드에서.
+//
+// 사진은 collected/<폴더>/candidates.json (collect_images.mjs search) 의 후보이고, 라이선스(CC0/PD/CC BY/CC BY-SA)와 출처가 그 파일에 있다.
+// 관리자 계정(.dev.vars)으로 로그인한다. 필요: Chrome 또는 Edge, Python + Pillow.
+
+import dotenv from 'dotenv';
+import { createClient } from '@supabase/supabase-js';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { SETS } from '../content/balance_sets.mjs';
+import { validateBalanceDraft } from '../src/quality/balance.js';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+dotenv.config({ path: join(root, '.dev.vars'), quiet: true });
+const mode = process.argv[2];
+if (!['preview', 'submit'].includes(mode)) { console.error('사용: node scripts/build_balance.mjs preview|submit [--only=slug]'); process.exit(1); }
+const onlyArg = process.argv.find((a) => a.startsWith('--only='));
+const sets = SETS.filter((s) => !onlyArg || s.slug === onlyArg.slice(7));
+if (!sets.length) { console.error('해당하는 세트가 없습니다.'); process.exit(1); }
+
+const CHROME = ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(existsSync);
+if (!CHROME) { console.error('Chrome/Edge를 찾을 수 없습니다.'); process.exit(1); }
+const UA = { 'User-Agent': 'QuizRankImageCuration/1.0 (admin@quiz-rank.com)' };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+const buildDir = join(root, 'collected', 'balance_build');
+mkdirSync(join(buildDir, 'img'), { recursive: true });
+
+// ── 후보 → 내려받은 파일(줄인 JPEG) ───────────────────────
+const candCache = {};
+function candidate([dir, label, index]) {
+    candCache[dir] ??= JSON.parse(readFileSync(join(root, 'collected', dir, 'candidates.json'), 'utf8'));
+    const row = candCache[dir].find((r) => r.label === label);
+    const c = row && row.candidates[index];
+    if (!c) throw new Error(`후보를 찾을 수 없음: ${dir}/${label}#${index}`);
+    return c;
+}
+const keyOf = ([dir, label, index]) => `${dir}-${label}-${index}`.replace(/[^\p{L}\p{N}-]/gu, '_');
+
+async function fetchImage(c) {
+    for (let attempt = 0; attempt < 5; attempt++) {
+        const r = await fetch(c.thumb, { headers: UA });
+        if (r.ok && /image/.test(r.headers.get('content-type') || '')) return Buffer.from(await r.arrayBuffer());
+        await sleep(3000 * (attempt + 1));
+    }
+    throw new Error('내려받기 실패: ' + c.thumb);
+}
+
+async function localImage(src) {
+    const key = keyOf(src);
+    const out = join(buildDir, 'img', key + '.jpg');
+    if (existsSync(out)) return out;
+    const raw = join(buildDir, 'img', key + '.raw');
+    writeFileSync(raw, await fetchImage(candidate(src)));
+    const conv = spawnSync('python', ['-I', '-c', 'import sys;from PIL import Image,ImageOps;im=ImageOps.exif_transpose(Image.open(sys.argv[1])).convert("RGB");im.thumbnail((900,900));im.save(sys.argv[2],"JPEG",quality=82,optimize=True)', raw, out]);
+    if (conv.status !== 0 || !existsSync(out)) throw new Error('JPEG 변환 실패: ' + key);
+    await sleep(700);
+    return out;
+}
+
+function screenshot(html, pngPath, w, h) {
+    const htmlPath = pngPath.replace(/\.png$/, '.html');
+    writeFileSync(htmlPath, html, 'utf8');
+    const profile = mkdtempSync(join(tmpdir(), 'bal-profile-'));
+    spawnSync(CHROME, ['--headless=new', '--disable-gpu', '--hide-scrollbars', `--user-data-dir=${profile}`, '--virtual-time-budget=8000', `--window-size=${w},${h}`, `--screenshot=${pngPath}`, pathToFileURL(htmlPath).href], { stdio: 'ignore', timeout: 90000 });
+    return existsSync(pngPath);
+}
+
+// 질문 → 사진 확인용 시트
+function sheetHtml(set, files) {
+    return `<!doctype html><meta charset="utf-8"><style>
+body{margin:0;background:#1c1c1c;color:#eee;font:14px 'Malgun Gothic',sans-serif;width:1500px}
+.q{padding:8px 10px;border-bottom:3px solid #444}.q>b{font-size:17px;color:#9cf}.r{display:flex;gap:8px;margin-top:6px}
+figure{margin:0;width:200px}.im{width:200px;height:150px;background:#000}.im img{width:200px;height:150px;object-fit:cover}figcaption{font-size:13px;font-weight:bold;margin-top:2px}
+</style><h3 style="margin:8px 10px">${esc(set.title)}</h3>` +
+        set.questions.map((q, i) => `<div class="q"><b>Q${i + 1}. ${esc(q.prompt)}${q.pickCount > 1 ? ` (${q.pickCount}개 선택)` : ''}</b><div class="r">${q.options.map((op) => `<figure><div class="im"><img src="${pathToFileURL(files.get(keyOf(op.src))).href}"></div><figcaption>${esc(op.label)}</figcaption></figure>`).join('')}</div></div>`).join('');
+}
+
+// 목록 카드용 썸네일: 첫 질문의 두 사진을 나란히 + VS + 제목
+function thumbHtml(set, files) {
+    const [a, b] = set.questions[0].options;
+    const short = set.title.replace(/ — .*/, '');
+    return `<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;width:600px;height:400px;overflow:hidden;background:#111;font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-serif}
+.p{position:absolute;top:0;width:300px;height:400px;background-size:cover;background-position:center}
+.l{left:0}.r{left:300px}
+.vs{position:absolute;left:300px;top:150px;transform:translate(-50%,-50%);width:92px;height:92px;border-radius:50%;background:#0f0f16;border:4px solid #a78bfa;color:#fff;font:900 italic 38px sans-serif;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 24px rgba(0,0,0,.6)}
+.bar{position:absolute;left:0;right:0;bottom:0;height:150px;background:linear-gradient(to top,rgba(8,8,14,.96),rgba(8,8,14,.75) 55%,transparent);display:flex;flex-direction:column;justify-content:flex-end;align-items:center;padding:0 24px 18px;text-align:center;color:#fff}
+.k{font-size:20px;color:#f9a8d4;font-weight:800;margin-bottom:4px}.t{font-size:40px;font-weight:800;line-height:1.2;text-shadow:0 3px 12px rgba(0,0,0,.5)}
+.n{position:absolute;bottom:128px;font-size:24px;font-weight:800;color:#fff;text-shadow:0 2px 8px #000}
+</style></head><body>
+<div class="p l" style="background-image:url('${pathToFileURL(files.get(keyOf(a.src))).href}')"></div>
+<div class="p r" style="background-image:url('${pathToFileURL(files.get(keyOf(b.src))).href}')"></div>
+<div class="n" style="left:20px">${esc(a.label)}</div><div class="n" style="right:20px">${esc(b.label)}</div>
+<div class="vs">VS</div>
+<div class="bar"><div class="k">⚖️ 밸런스 게임</div><div class="t">${esc(short)}</div></div>
+</body></html>`;
+}
+
+// ── 세트별 처리 ────────────────────────────────────────
+const allFiles = new Map();
+for (const set of sets) {
+    console.log(`\n■ ${set.title}`);
+    const srcs = [...new Map(set.questions.flatMap((q) => q.options).map((op) => [keyOf(op.src), op.src])).values()];
+    for (const src of srcs) allFiles.set(keyOf(src), await localImage(src));
+    console.log(`  사진 ${srcs.length}장 준비`);
+
+    // 검증 (이미지 주소는 아직 없으니 자리표시 주소)
+    const host = new URL(process.env.SUPABASE_URL).origin;
+    const credits = srcs.map((src) => {
+        const c = candidate(src);
+        const label = set.questions.flatMap((q) => q.options).find((op) => keyOf(op.src) === keyOf(src)).label;
+        return { label, creator: (c.creator || '').replace(/\s+/g, ' ').trim().slice(0, 80) || '작성자 미상', license: c.license, source: c.source, page: c.page };
+    });
+    const draftFor = (urlOf) => ({
+        title: set.title,
+        description: set.description,
+        questions: set.questions.map((q) => ({ prompt: q.prompt, pickCount: q.pickCount || 1, options: q.options.map((op) => ({ id: op.id, label: op.label, image_url: urlOf(op) })) })),
+        credits,
+    });
+    const check = validateBalanceDraft(draftFor((op) => `${host}/storage/v1/object/public/ugc-images/preview/${keyOf(op.src)}.jpg`), { existingTitles: [], existingDescriptions: [] });
+    console.log(check.ok ? '  ✅ 검증 통과' : '  ❌ 검증 실패');
+    check.errors.forEach((e) => console.log('     - ' + e));
+    check.warnings.forEach((e) => console.log('     ! ' + e));
+    if (!check.ok) process.exit(1);
+
+    if (mode === 'preview') {
+        const png = join(buildDir, `${set.slug}.png`);
+        const ok = screenshot(sheetHtml(set, allFiles), png, 1500, 70 + set.questions.length * 205);
+        const thumb = join(buildDir, `${set.slug}-thumb.png`);
+        const ok2 = screenshot(thumbHtml(set, allFiles), thumb, 600, 400);
+        console.log(ok ? `  시트: ${png}` : '  시트 생성 실패', ok2 ? `\n  썸네일: ${thumb}` : '\n  썸네일 생성 실패');
+        continue;
+    }
+
+    // submit
+    const { SUPABASE_URL, SUPABASE_ANON_KEY, ADMIN_EMAIL, ADMIN_PASSWORD } = process.env;
+    const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false } });
+    const { data: auth, error: le } = await sb.auth.signInWithPassword({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD });
+    if (le) { console.error('관리자 로그인 실패'); process.exit(1); }
+    const token = auth.session.access_token, uid = auth.user.id;
+
+    const { data: dup } = await sb.from('balance_games').select('id,status').or(`title.eq.${set.title},slug.eq.${set.slug}`);
+    if (dup && dup.length) { console.log(`  이미 있음 (id ${dup[0].id}, ${dup[0].status}) — 건너뜀`); continue; }
+
+    const urls = new Map();
+    let n = 0;
+    for (const src of srcs) {
+        const name = `${uid}/balance-${Date.now().toString(36)}-${n++}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+        const res = await fetch(`${SUPABASE_URL}/storage/v1/object/ugc-images/${name}`, {
+            method: 'POST',
+            headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${token}`, 'Content-Type': 'image/jpeg', 'x-upsert': 'false' },
+            body: readFileSync(allFiles.get(keyOf(src))),
+        });
+        if (!res.ok) { console.error(`  업로드 실패 ${keyOf(src)}: ${res.status} ${(await res.text()).slice(0, 200)}`); process.exit(1); }
+        urls.set(keyOf(src), `${SUPABASE_URL}/storage/v1/object/public/ugc-images/${name}`);
+    }
+    console.log(`  ⬆ 사진 ${urls.size}장 업로드`);
+
+    const draft = draftFor((op) => urls.get(keyOf(op.src)));
+    const final = validateBalanceDraft(draft, { existingTitles: [], existingDescriptions: [] });
+    if (!final.ok) { console.error('  ❌ 최종 검증 실패', final.errors); process.exit(1); }
+
+    const { data: game, error: ge } = await sb.from('balance_games').insert({ slug: set.slug, title: set.title, description: set.description, status: 'draft', source: 'curated', credits }).select('id');
+    if (ge) { console.error('  ❌ 세트 저장 실패:', ge.message); process.exit(1); }
+    const gid = game[0].id;
+    const rows = draft.questions.map((q, i) => ({ game_id: gid, position: i + 1, prompt: q.prompt, pick_count: q.pickCount, options: q.options }));
+    const { error: qe } = await sb.from('balance_questions').insert(rows);
+    if (qe) { console.error('  ❌ 문항 저장 실패:', qe.message, '(세트는 만들어졌으니 지우고 다시 시도)', gid); process.exit(1); }
+
+    const png = join(buildDir, `${set.slug}-thumb.png`);
+    const jpg = join(buildDir, `${set.slug}-thumb.jpg`);
+    if (screenshot(thumbHtml(set, allFiles), png, 600, 400)
+        && spawnSync('python', ['-I', '-c', 'import sys;from PIL import Image;Image.open(sys.argv[1]).convert("RGB").save(sys.argv[2],"JPEG",quality=82,optimize=True)', png, jpg]).status === 0) {
+        const b64 = readFileSync(jpg).toString('base64');
+        const { error: te } = await sb.from('balance_games').update({ thumbnail_data: `data:image/jpeg;base64,${b64}` }).eq('id', gid);
+        console.log(te ? `  썸네일 저장 실패: ${te.message}` : `  썸네일 저장 (${Math.round(b64.length / 1024)}KB)`);
+    }
+    console.log(`  ✅ 초안 등록: ${set.title} (id ${gid}, 문항 ${rows.length}개) — 대시보드에서 검수 후 공개하세요.`);
+}

@@ -9,7 +9,7 @@ async function handlePlayStart(request, supabase) {
     try { body = await request.json(); } catch { return errorResponse('Invalid JSON', 400); }
 
     const { type, id, session } = body || {};
-    if (type !== 'quiz' && type !== 'worldcup') return errorResponse('type must be quiz or worldcup', 400);
+    if (type !== 'quiz' && type !== 'worldcup' && type !== 'balance') return errorResponse('type must be quiz, worldcup or balance', 400);
     if (typeof id !== 'string' || !UUID_RE.test(id)) return errorResponse('id must be a uuid', 400);
     if (typeof session !== 'string' || session.length < 8 || session.length > 64) return errorResponse('invalid session', 400);
 

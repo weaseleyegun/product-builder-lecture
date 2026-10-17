@@ -49,6 +49,7 @@ document.addEventListener('DOMContentLoaded', function () {
     async function fetchWorldcups(sort) {
         var wcGrid = document.getElementById('worldcup-grid');
         var tierGrid = document.getElementById('tier-grid');
+        if (!wcGrid && !tierGrid) return;
         var sortParam = sort || 'rank';
         try {
             var response = await fetch(API_BASE_URL + '/api/worldcups?sort=' + sortParam);
@@ -84,6 +85,30 @@ document.addEventListener('DOMContentLoaded', function () {
         } catch (error) {
             console.error('Error fetching worldcup data:', error);
             if (wcGrid) wcGrid.innerHTML = '<p style="grid-column: 1 / -1; text-align: center;">서버와 연결할 수 없습니다.</p>';
+        }
+    }
+
+    // 밸런스 게임 목록 (홈은 4개, 목록 페이지는 전부). 공개된 세트가 없으면 홈에서는 섹션을 숨긴다.
+    async function fetchBalance() {
+        var grid = document.getElementById('balance-grid');
+        if (!grid) return;
+        var section = document.getElementById('balance');
+        var isHomePage = window.location.pathname.endsWith('index.html') || window.location.pathname === '/';
+        try {
+            var response = await fetch(API_BASE_URL + '/api/balance-games');
+            if (!response.ok) throw new Error('balance ' + response.status);
+            var games = await response.json();
+            if (!games.length) {
+                if (isHomePage) { if (section) section.style.display = 'none'; }
+                else grid.innerHTML = '<p style="grid-column: 1 / -1; text-align: center; color: var(--text-muted);">곧 첫 밸런스 게임이 열려요!</p>';
+                return;
+            }
+            renderBalance(grid, isHomePage ? games.slice(0, 4) : games);
+            if (section) section.style.display = '';
+        } catch (error) {
+            console.error('Error fetching balance games:', error);
+            if (isHomePage) { if (section) section.style.display = 'none'; }
+            else grid.innerHTML = '<p style="grid-column: 1 / -1; text-align: center;">서버와 연결할 수 없습니다.</p>';
         }
     }
 
@@ -222,6 +247,33 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
+    // 밸런스 게임 카드
+    function renderBalance(grid, games) {
+        grid.innerHTML = '';
+        games.forEach(function (item) {
+            var card = document.createElement('div');
+            card.className = 'card balance-card';
+            var playUrl = 'balance-play.html?id=' + encodeURIComponent(item.slug || item.id);
+            var gradient = 'linear-gradient(135deg, #db2777, #7c3aed)';
+            var thumb = item.thumbnail_url;
+            var imageStyle = thumb
+                ? `background: url('${thumb}') center/cover no-repeat, ${gradient};`
+                : `background: ${gradient};`;
+            card.innerHTML = `
+                <div class="card-image" style="${imageStyle}">
+                    ${isRecent(item) ? '<div class="new-badge">NEW</div>' : ''}
+                    <span class="card-type">⚖️ 밸런스</span>
+                </div>
+                <div class="card-content">
+                    <h3>${esc(item.title)}</h3>
+                    <div class="card-stats"><span>${item.question_count || 0}개 질문</span><span>${playsLabel(item.play_count)}</span></div>
+                </div>
+            `;
+            card.onclick = function () { location.href = playUrl; };
+            grid.appendChild(card);
+        });
+    }
+
     // Render tier lists into the grid
     function renderTiers(grid, tiers) {
         if (!grid) return;
@@ -271,6 +323,7 @@ document.addEventListener('DOMContentLoaded', function () {
     if (isQuizList && typeof applySortQuiz === 'function') applySortQuiz('latest'); else fetchDailyQuizzes('rank');
     if (isWorldcupList && typeof applySortWorldcup === 'function') applySortWorldcup('latest'); else fetchWorldcups(isHome ? 'latest' : 'rank');
     fetchNewQuizzes();
+    fetchBalance();
 
     // 홈: 오늘의 퀴즈 카드 (제목, 연속 참여, 완료 표시)
     (async function initDailyCard() {

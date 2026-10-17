@@ -21,7 +21,7 @@
     <title>Quiz-Rank.com — K-POP·애니 사진 퀴즈와 이상형 월드컵</title>
     <meta name="description" content="K-POP 아이돌과 애니 캐릭터, 세계 명소와 명화 시간이 지날수록 선명해지는 사진을 보고 빨리 맞히는 퀴즈와 이상형 월드컵을 무료로 즐겨 보세요. 속담·맞춤법 같은 해설 퀴즈도 있고, 회원가입 없이 바로 플레이할 수 있습니다.">
     <link rel="preconnect" href="https://quiz-platform-worker.rlaehrjs03.workers.dev" crossorigin>
-    <link rel="stylesheet" href="style.css?v=20261017pf2">
+    <link rel="stylesheet" href="style.css?v=20261017b1">
     <meta name="google-adsense-account" content="ca-pub-7525260897274073">
     <!-- Google AdSense -->
     <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-7525260897274073"
@@ -60,6 +60,7 @@
                         <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path>
                         <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path>
                     </svg></span> 월드컵</a>
+            <a href="balance-list.html"><span class="section-icon icon-balance nav-icon"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"></path><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"></path><path d="M7 21h10"></path><path d="M12 3v18"></path><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"></path></svg></span> 밸런스</a>
         </nav>
         <div class="actions">
 
@@ -90,6 +91,7 @@
                         <a class="btn-hero primary" href="quiz-list.html">🎧 퀴즈 시작하기</a>
                         <a class="btn-hero" href="/daily">📅 오늘의 퀴즈</a>
                         <a class="btn-hero" href="worldcup-list.html">🏆 월드컵</a>
+                        <a class="btn-hero" href="balance-list.html">⚖️ 밸런스 게임</a>
                     </div>
                 </section>
 
@@ -179,6 +181,25 @@
                     </div>
                 </section>
 
+                <!-- Section: 밸런스 게임 (공개된 세트가 있을 때만 보인다) -->
+                <section id="balance" class="category-section" style="display: none;">
+                    <div class="section-header">
+                        <h2><span class="section-icon icon-balance"><svg xmlns="http://www.w3.org/2000/svg" width="24"
+                                    height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+                                    stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"></path>
+                                    <path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"></path>
+                                    <path d="M7 21h10"></path>
+                                    <path d="M12 3v18"></path>
+                                    <path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"></path>
+                                </svg></span> 밸런스 게임</h2>
+                        <div class="section-tools">
+                            <a href="balance-list.html" class="view-all">전체보기 <span class="arrow">&rarr;</span></a>
+                        </div>
+                    </div>
+                    <div class="card-grid" id="balance-grid"></div>
+                </section>
+
                 <!-- Section 3: 최신 티어 리스트 -->
                 <section id="tier" class="category-section">
                     <div class="section-header">
@@ -231,7 +252,7 @@
     </footer>
 
     <script src="js/utils/streak.js?v=20261017s"></script>
-    <script src="app.js?v=20261017e"></script>
+    <script src="app.js?v=20261017b1"></script>
 </body>
 
 </html>

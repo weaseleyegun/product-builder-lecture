@@ -2,7 +2,7 @@
 
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // 관리자 편집 화면이 받아 간 썸네일 URL(우리 서버 /api/thumb/...)을 되돌려 보낼 때 식별용
-export const THUMB_URL_RE = /\/api\/thumb\/(quiz|worldcup)\/[0-9a-f-]{36}/i;
+export const THUMB_URL_RE = /\/api\/thumb\/(quiz|worldcup|balance)\/[0-9a-f-]{36}/i;
 
 // ?limit=&offset= 파싱. 잘못된 값은 기본값으로, limit은 max로 제한한다.
 export function parsePaging(url, defaultLimit = 100, maxLimit = 100) {

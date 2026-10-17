@@ -5,7 +5,7 @@
 
 const BASE = 'https://quiz-rank.com';
 const STATIC_PAGES = [
-    ['/', '1.0'], ['/quiz-list', '0.8'], ['/worldcup-list', '0.8'],
+    ['/', '1.0'], ['/quiz-list', '0.8'], ['/worldcup-list', '0.8'], ['/balance-list', '0.8'],
     ['/about', '0.5'], ['/terms', '0.3'], ['/privacy', '0.3'], ['/copyright', '0.3'],
 ];
 // 클라이언트(app.js)가 티어 리스트로 분류하는 기준과 같다
@@ -16,13 +16,14 @@ const day = (d) => (d ? new Date(d) : new Date()).toISOString().split('T')[0];
 
 export async function handleSitemap(supabase) {
     try {
-        const [quizRes, wcRes] = await Promise.all([
+        const [quizRes, wcRes, balRes] = await Promise.all([
             supabase.from('quizzes').select('id, slug, created_at, published_at').eq('status', 'published'),
             supabase.from('worldcups').select('id, slug, title, created_at, published_at').eq('status', 'published'),
+            supabase.from('balance_games').select('id, slug, created_at, published_at').eq('status', 'published'),
         ]);
-        if (quizRes.error || wcRes.error) {
+        if (quizRes.error || wcRes.error || balRes.error) {
             // 일부만 담긴 sitemap이 캐시되지 않게 오류로 응답한다 (Pages Function이 503으로 바꿔 짧게 재시도하게 한다)
-            console.error('Sitemap fetch error:', quizRes.error || wcRes.error);
+            console.error('Sitemap fetch error:', quizRes.error || wcRes.error || balRes.error);
             return new Response('sitemap temporarily unavailable', { status: 503, headers: { 'Retry-After': '300' } });
         }
 
@@ -33,6 +34,7 @@ export async function handleSitemap(supabase) {
         };
         (quizRes.data || []).forEach((q) => add('quiz-play', q, '0.7'));
         (wcRes.data || []).filter((w) => !TIER_LIKE.test(w.title || '')).forEach((w) => add('worldcup-play', w, '0.7'));
+        (balRes.data || []).forEach((g) => add('balance-play', g, '0.7'));
 
         const xml = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + urls.join('\n') + '\n</urlset>';
         return new Response(xml, {

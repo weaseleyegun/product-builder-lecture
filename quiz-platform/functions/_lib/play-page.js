@@ -9,6 +9,7 @@ import { API, SITE, buildMeta, escapeAttr, isValidId } from './seo.js';
 const LISTS = {
     quiz: { path: '/api/daily-quiz?sort=latest', page: '/quiz-play', label: '다른 퀴즈 풀어보기', listPath: '/quiz-list', home: '퀴즈' },
     worldcup: { path: '/api/worldcups?sort=latest', page: '/worldcup-play', label: '다른 월드컵 즐기기', listPath: '/worldcup-list', home: '월드컵' },
+    balance: { path: '/api/balance-games', page: '/balance-play', label: '다른 밸런스 게임 하기', listPath: '/balance-list', home: '밸런스 게임' },
 };
 
 // 검색엔진이 따라갈 수 있는 "다른 콘텐츠" 링크 목록(서버에서 HTML로 넣는다). 현재 항목은 빼고, 항목마다 시작 위치를 달리해 링크가 한곳에 몰리지 않게 한다.
@@ -30,6 +31,7 @@ async function relatedHtml(kind, currentKey) {
 const ENDPOINTS = {
     quiz: (id) => `/api/quiz-play?id=${encodeURIComponent(id)}&limit=1`,
     worldcup: (id) => `/api/worldcup-play?id=${encodeURIComponent(id)}`,
+    balance: (id) => `/api/balance-play?id=${encodeURIComponent(id)}`,
 };
 
 export async function renderPlayPage(context, kind) {
@@ -44,7 +46,7 @@ export async function renderPlayPage(context, kind) {
         if (r.status === 404) notFound = true;
         else if (r.ok) {
             const json = await r.json();
-            item = kind === 'quiz' ? json.quiz : json.worldcup;
+            item = kind === 'quiz' ? json.quiz : kind === 'worldcup' ? json.worldcup : json.game;
         }
     } catch { /* API 장애 → 정적 페이지 */ }
     if (!item && !notFound) return response;

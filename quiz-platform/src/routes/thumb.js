@@ -3,7 +3,7 @@
 import { errorResponse, corsHeaders } from '../helpers/cors.js';
 import { UUID_RE } from '../helpers/list.js';
 
-const TABLES = { quiz: 'quizzes', worldcup: 'worldcups' };
+const TABLES = { quiz: 'quizzes', worldcup: 'worldcups', balance: 'balance_games' };
 // SVG는 스크립트를 실행할 수 있으므로 허용하지 않는다 (같은 출처에서 열리면 저장형 XSS가 됨)
 const ALLOWED_MIME = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 
