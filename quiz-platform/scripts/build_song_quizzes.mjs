@@ -16,6 +16,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SONG_QUIZZES } from '../content/song_quizzes.mjs';
 import { SONG_QUIZZES_B } from '../content/song_quizzes_b.mjs';
+import { SONG_QUIZZES_C } from '../content/song_quizzes_c.mjs';
 import { validateQuizDraft } from '../src/quality/validate.js';
 import { normalizeText, isBlocked } from '../src/quality/constants.js';
 
@@ -27,7 +28,7 @@ const cmd = args[0];
 const onlyArg = (args.find((a) => a.startsWith('--only=')) || '').slice(7);
 const dry = args.includes('--dry');
 const allowWeak = args.includes('--allow-weak');
-const quizzes = [...SONG_QUIZZES, ...SONG_QUIZZES_B].filter((q) => !onlyArg || q.key === onlyArg);
+const quizzes = [...SONG_QUIZZES, ...SONG_QUIZZES_B, ...SONG_QUIZZES_C].filter((q) => !onlyArg || q.key === onlyArg);
 
 const cache = existsSync(CACHE) ? JSON.parse(readFileSync(CACHE, 'utf8')) : {};
 const save = () => { mkdirSync(dirname(CACHE), { recursive: true }); writeFileSync(CACHE, JSON.stringify(cache, null, 1)); };
@@ -67,7 +68,7 @@ function score(c, artist, title) {
     const t = normalizeText(c.title), ch = normalizeText(c.channel);
     const nt = normalizeText(title), na = normalizeText(artist);
     const titleOk = nt.length >= 2 && t.includes(nt);
-    const artistOk = na.length >= 2 && (t.includes(na) || ch.includes(na));
+    const artistOk = na.length < 2 ? true : (t.includes(na) || ch.includes(na));
     let s = 0;
     if (titleOk) s += 3;
     if (artistOk) s += 2;
@@ -96,7 +97,7 @@ async function oembedOk(id) {
 // ── resolve ────────────────────────────────────────────────
 if (cmd === 'resolve') {
     const todo = [];
-    for (const q of quizzes) for (const [a, t] of q.songs) { const k = keyOf(a, t); if (!cache[k] && !todo.find((x) => x.k === k)) todo.push({ k, a, t }); }
+    for (const q of quizzes) for (const [a, t, sq] of q.songs) { const k = keyOf(a, t); if (!cache[k] && !todo.find((x) => x.k === k)) todo.push({ k, a: sq ? sq[0] : a, t: sq ? sq[1] : t }); }
     console.log(`검색할 곡 ${todo.length}개`);
     let n = 0;
     for (const { k, a, t } of todo) {

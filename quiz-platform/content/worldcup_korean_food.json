@@ -1,0 +1,38 @@
+{
+ "title": "한국 음식 월드컵 — 8가지 중 오늘의 메뉴는?",
+ "description": "비빔밥, 김치찌개, 불고기, 떡볶이, 삼겹살, 냉면, 김밥, 양념치킨처럼 한국 사람이라면 누구나 좋아하는 음식 8가지를 사진으로 보여 주고, 두 가지씩 맞붙여 오늘 가장 먹고 싶은 메뉴를 가려내는 월드컵입니다. 8강에서 시작해 4강, 결승까지 마음에 드는 쪽을 한 번씩만 고르면 되어서 1분이면 끝나고, 점심이나 저녁 메뉴가 고민될 때 가볍게 해 보기 좋습니다. 같은 사진이라도 그날 기분에 따라 우승이 달라지니 친구나 가족과 각자 해 본 뒤 결과를 비교해 보세요. 사진은 모두 위키미디어 커먼즈에 CC 라이선스 또는 퍼블릭 도메인으로 공개된 자료이며, 순위는 재미를 위한 것으로 음식의 맛이나 가치를 평가하지 않습니다.",
+ "items": [
+  {
+   "name": "비빔밥",
+   "image_url": "https://rdpdwtkhqizlcpeergrz.supabase.co/storage/v1/object/public/ugc-images/d7f3bab3-8e84-4f76-bc18-cf496574f005/mvb779bg-0-xw4qa7.jpg"
+  },
+  {
+   "name": "김치찌개",
+   "image_url": "https://rdpdwtkhqizlcpeergrz.supabase.co/storage/v1/object/public/ugc-images/d7f3bab3-8e84-4f76-bc18-cf496574f005/mvb779kn-1-f2xbhk.jpg"
+  },
+  {
+   "name": "불고기",
+   "image_url": "https://rdpdwtkhqizlcpeergrz.supabase.co/storage/v1/object/public/ugc-images/d7f3bab3-8e84-4f76-bc18-cf496574f005/mvb779qi-2-chybgm.jpg"
+  },
+  {
+   "name": "떡볶이",
+   "image_url": "https://rdpdwtkhqizlcpeergrz.supabase.co/storage/v1/object/public/ugc-images/d7f3bab3-8e84-4f76-bc18-cf496574f005/mvb779w0-3-jcwaf3.jpg"
+  },
+  {
+   "name": "삼겹살",
+   "image_url": "https://rdpdwtkhqizlcpeergrz.supabase.co/storage/v1/object/public/ugc-images/d7f3bab3-8e84-4f76-bc18-cf496574f005/mvb77a0l-4-wr84jw.jpg"
+  },
+  {
+   "name": "냉면",
+   "image_url": "https://rdpdwtkhqizlcpeergrz.supabase.co/storage/v1/object/public/ugc-images/d7f3bab3-8e84-4f76-bc18-cf496574f005/mvb77a44-5-443cd9.jpg"
+  },
+  {
+   "name": "김밥",
+   "image_url": "https://rdpdwtkhqizlcpeergrz.supabase.co/storage/v1/object/public/ugc-images/d7f3bab3-8e84-4f76-bc18-cf496574f005/mvb77a8e-6-whnvjl.jpg"
+  },
+  {
+   "name": "양념치킨",
+   "image_url": "https://rdpdwtkhqizlcpeergrz.supabase.co/storage/v1/object/public/ugc-images/d7f3bab3-8e84-4f76-bc18-cf496574f005/mvb77acw-7-4cclip.jpg"
+  }
+ ]
+}
