@@ -84,9 +84,13 @@ test('invalid youtube id / bad clip range rejected; https image id allowed', () 
     assert.deepStrictEqual(errs(d2), []);
 });
 
-test('question count must be 6~30', () => {
+test('question count must be 6~150', () => {
     const d = goodQuiz(); d.questions = d.questions.slice(0, 5);
     assert(errs(d).some((e) => e.includes('questions')));
+    const big = goodQuiz(); big.questions = Array.from({ length: 151 }, (_, i) => q(`가수${i}`, [`가수${i}`, `다른A${i}`, `다른B${i}`, `다른C${i}`]));
+    assert(errs(big).some((e) => e.includes('questions')));
+    big.questions = big.questions.slice(0, 100);
+    assert.deepStrictEqual(errs(big), []);
 });
 
 test('blocked sensitive words in title or answers are rejected', () => {
@@ -113,12 +117,12 @@ test('malformed drafts do not throw', () => {
 const wcItems = (n, host = 'i.ytimg.com') => Array.from({ length: n }, (_, i) => ({ name: `후보${i}번`, image_url: `https://${host}/vi/${i}/hq.jpg` }));
 const wc = (items) => ({ title: '테스트 월드컵 제목입니다', description: long, items });
 
-test('worldcup with 8/16/32/64 valid items passes', () => {
-    for (const n of [8, 16, 32, 64]) assert.deepStrictEqual(validateWorldcupDraft(wc(wcItems(n)), ctx).errors, [], String(n));
+test('worldcup with 8/16/32/64/128 valid items passes', () => {
+    for (const n of [8, 16, 32, 64, 128]) assert.deepStrictEqual(validateWorldcupDraft(wc(wcItems(n)), ctx).errors, [], String(n));
 });
 
-test('worldcup size must be 8/16/32/64', () => {
-    for (const n of [0, 7, 9, 12, 65]) assert(validateWorldcupDraft(wc(wcItems(n)), ctx).errors.some((e) => e.includes('size')), String(n));
+test('worldcup size must be 8/16/32/64/128', () => {
+    for (const n of [0, 7, 9, 12, 65, 129]) assert(validateWorldcupDraft(wc(wcItems(n)), ctx).errors.some((e) => e.includes('size')), String(n));
 });
 
 test('worldcup names must be unique (normalized) and not generic', () => {

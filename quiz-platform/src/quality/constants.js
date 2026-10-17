@@ -44,9 +44,9 @@ export const ALLOWED_IMAGE_HOSTS = [
 export const LIMITS = {
     title: [8, 60],
     description: [300, 1200],
-    questions: [6, 30],
+    questions: [6, 150],      // 100문제 퀴즈를 지원한다 (사용자 제작 퀴즈는 ugc.js 가 따로 30으로 제한)
     clipSeconds: [3, 30],
-    worldcupSizes: [8, 16, 32, 64],
+    worldcupSizes: [8, 16, 32, 64, 128],
     textMax: 60,            // 정답·보기·후보 이름 최대 길이
     questionTextMax: 200,   // 텍스트 문제의 질문 문장 최대 길이
     explanation: [10, 300], // 텍스트 문제 해설 길이(필수). 영상 문제는 선택이지만 상한은 같다

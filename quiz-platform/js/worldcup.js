@@ -9,6 +9,25 @@ var currentRound = [];
 var nextRound = [];
 var currentMatchIndex = 0;
 
+// 이미지 출처 (CC BY 계열은 작성자·라이선스·원본 링크를 밝혀야 한다)
+function renderWorldcupCredits(credits) {
+    var list = document.getElementById('wc-credits-list');
+    if (!list || !Array.isArray(credits) || !credits.length) return;
+    credits.forEach(function (c) {
+        if (!c) return;
+        var li = document.createElement('li');
+        li.appendChild(document.createTextNode(String(c.label || '') + ' — ' + String(c.creator || '작성자 미상') + ', ' + String(c.license || '') + ' · '));
+        if (typeof c.page === 'string' && /^https:\/\//i.test(c.page)) {
+            var a = document.createElement('a');
+            a.href = c.page; a.target = '_blank'; a.rel = 'noopener noreferrer nofollow';
+            a.textContent = '원본 보기';
+            li.appendChild(a);
+        }
+        list.appendChild(li);
+    });
+    document.getElementById('wc-credits').hidden = false;
+}
+
 // Fetch worldcup data and set up round selection
 async function initSetup() {
     var titleEl = document.getElementById('setup-title');
@@ -28,6 +47,7 @@ async function initSetup() {
         var data = await response.json();
         var worldcupInfo = data.worldcup;
         if (typeof registerPlay === 'function') registerPlay('worldcup', worldcupInfo.id);
+        renderWorldcupCredits(worldcupInfo.credits);
 
         // SEO: Update Meta Tags
         if (typeof updateSEOMeta === 'function') {

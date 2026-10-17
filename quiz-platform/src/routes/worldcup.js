@@ -37,7 +37,7 @@ async function handleWorldcupPlay(url, supabase) {
     if (!worldcupId) return errorResponse("Worldcup ID or Slug is required", 400);
 
     // Fetch worldcup info (Try ID first, then slug)
-    let cupQuery = supabase.from('worldcups').select('id, slug, title, description, thumbnail_url, has_thumbnail_data, play_count, created_at, creator_id, status, source').eq('status', 'published');
+    let cupQuery = supabase.from('worldcups').select('id, slug, title, description, thumbnail_url, has_thumbnail_data, play_count, created_at, creator_id, status, source, credits').eq('status', 'published');
     if (worldcupId.length === 36 && worldcupId.includes('-')) {
         cupQuery = cupQuery.eq('id', worldcupId);
     } else {
