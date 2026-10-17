@@ -146,7 +146,8 @@ for (const set of sets) {
     if (le) { console.error('관리자 로그인 실패'); process.exit(1); }
     const token = auth.session.access_token, uid = auth.user.id;
 
-    const { data: dup } = await sb.from('balance_games').select('id,status').or(`title.eq.${set.title},slug.eq.${set.slug}`);
+    const { data: dup, error: de } = await sb.from('balance_games').select('id,status').eq('slug', set.slug);   // 제목에는 쉼표가 있어 필터에 쓸 수 없다 → 슬러그로만 확인
+    if (de) { console.error('  ❌ 중복 확인 실패:', de.message); process.exit(1); }
     if (dup && dup.length) { console.log(`  이미 있음 (id ${dup[0].id}, ${dup[0].status}) — 건너뜀`); continue; }
 
     const urls = new Map();

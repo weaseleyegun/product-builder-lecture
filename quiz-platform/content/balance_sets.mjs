@@ -58,4 +58,58 @@ export const SETS = [
             },
         ],
     },
+    {
+        slug: 'dessert-balance',
+        title: '간식·디저트 밸런스 게임 — 민초 vs 바닐라, 붕어빵 vs 호떡',
+        description:
+            '민트초코는 치약일까 천국일까? 파인애플 피자는 반칙일까? 먹는 얘기가 나오면 늘 의견이 갈리는 간식과 디저트를 사진으로 골라 보세요. ' +
+            '고르면 다른 사람들은 어느 쪽을 더 많이 골랐는지 비율이 바로 나오고, 끝나면 내 입맛이 다수와 얼마나 같은지 알려 드려요. ' +
+            '마지막에는 디저트 두 가지만 골라 보세요. 사진은 모두 CC 라이선스로 공개된 이미지이며 출처는 페이지 아래에서 볼 수 있습니다.',
+        questions: [
+            { prompt: '아이스크림 맛은 어느 쪽?', options: [o('a', '민트초코', ['balance_debate', '민트초코', 1]), o('b', '바닐라 (반민초)', ['balance_debate2', '바닐라콘', 2])] },
+            { prompt: '겨울 간식으로 하나만 고른다면?', options: [o('a', '붕어빵', ['balance_debate', '붕어빵', 1]), o('b', '호떡', ['balance_debate', '호떡', 1])] },
+            { prompt: '피자 위에 파인애플, 어떻게 생각해요?', options: [o('a', '찬성 — 파인애플 피자', ['balance_debate', '하와이안피자', 0]), o('b', '반대 — 페퍼로니 피자', ['balance_food', '피자', 8])] },
+            { prompt: '탄산음료는 어느 쪽?', options: [o('a', '콜라', ['balance_debate', '콜라', 0]), o('b', '사이다', ['balance_debate', '사이다', 2])] },
+            { prompt: '케이크는 역시?', options: [o('a', '초코 케이크', ['balance_debate', '초코케이크', 8]), o('b', '딸기 케이크', ['balance_debate', '딸기케이크', 0])] },
+            { prompt: '영화관에서 먹는 간식은?', options: [o('a', '팝콘', ['balance_debate', '팝콘', 0]), o('b', '나쵸', ['balance_debate', '나쵸', 2])] },
+            {
+                prompt: '디저트는 딱 두 가지만 고르세요',
+                pickCount: 2,
+                options: [
+                    o('a', '민트초코 아이스크림', ['balance_debate', '민트초코', 1]), o('b', '바닐라 아이스크림', ['balance_debate2', '바닐라콘', 2]), o('c', '초코 케이크', ['balance_debate', '초코케이크', 8]),
+                    o('d', '딸기 케이크', ['balance_debate', '딸기케이크', 0]), o('e', '붕어빵', ['balance_debate', '붕어빵', 1]), o('f', '호떡', ['balance_debate', '호떡', 1]),
+                ],
+            },
+        ],
+    },
+    {
+        slug: 'animal-balance',
+        title: '동물 밸런스 게임 — 판다 vs 코알라, 사자 vs 호랑이',
+        description:
+            '귀여운 동물과 멋진 동물이 한 화면에 마주 섰어요. 판다냐 코알라냐, 사자냐 호랑이냐, 여우냐 늑대냐. 마음이 가는 쪽을 골라 보세요. ' +
+            '고르면 다른 사람들이 어느 쪽을 더 많이 골랐는지 비율이 바로 나오고, 끝나면 내 취향이 다수에 가까운지 알려 드려요. ' +
+            '처음에는 키우고 싶은 동물 하나, 마지막에는 무인도에서 함께 지낼 친구 두 마리를 골라요. 사진은 모두 CC 라이선스로 공개된 이미지이며 출처는 페이지 아래에서 볼 수 있습니다.',
+        questions: [
+            {
+                prompt: '딱 한 마리만 키울 수 있다면?',
+                options: [
+                    o('a', '고양이', ['balance_life', '고양이', 3]), o('b', '강아지', ['balance_life', '강아지', 5]), o('c', '햄스터', ['balance_animal', '햄스터', 2]),
+                    o('d', '토끼', ['balance_animal', '토끼', 9]), o('e', '고슴도치', ['balance_animal', '고슴도치', 0]), o('f', '앵무새', ['balance_animal', '앵무새', 2]),
+                ],
+            },
+            { prompt: '더 귀여운 쪽은?', options: [o('a', '판다', ['balance_animal', '판다', 1]), o('b', '코알라', ['balance_animal', '코알라', 6])] },
+            { prompt: '추운 곳의 주인공은?', options: [o('a', '펭귄', ['balance_animal', '펭귄', 0]), o('b', '북극곰', ['balance_animal', '북극곰', 1])] },
+            { prompt: '진짜 동물의 왕은?', options: [o('a', '사자', ['balance_animal', '사자', 3]), o('b', '호랑이', ['balance_animal', '호랑이', 3])] },
+            { prompt: '물가에서 같이 놀고 싶은 친구는?', options: [o('a', '수달', ['balance_animal', '수달', 9]), o('b', '바다사자', ['balance_animal', '물개', 0])] },
+            { prompt: '닮고 싶은 분위기는?', options: [o('a', '여우', ['balance_animal', '여우', 0]), o('b', '늑대', ['balance_animal', '늑대', 0])] },
+            {
+                prompt: '무인도에서 함께 지낼 친구 두 마리는?',
+                pickCount: 2,
+                options: [
+                    o('a', '판다', ['balance_animal', '판다', 1]), o('b', '수달', ['balance_animal', '수달', 9]), o('c', '레서판다', ['balance_animal', '레서판다', 3]),
+                    o('d', '여우', ['balance_animal', '여우', 0]), o('e', '사자', ['balance_animal', '사자', 3]), o('f', '돌고래', ['balance_animal', '돌고래', 0]),
+                ],
+            },
+        ],
+    },
 ];
