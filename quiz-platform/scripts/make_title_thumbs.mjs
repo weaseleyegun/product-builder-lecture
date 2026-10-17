@@ -16,6 +16,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dry = process.argv.includes('--dry');
+const force = process.argv.includes('--force');   // 이미 제목 카드가 붙은 항목(thumbnail_data만 있고 이미지 퀴즈가 아닌 것)을 새 디자인으로 다시 만든다
 // 예전 콘텐츠는 목록이 제목 키워드로 고르는 기본 그림(app.js의 QUIZ_META)을 쓰므로, 이 날짜 이후에 만든 것만 대상으로 한다 (--since=YYYY-MM-DD)
 const sinceArg = process.argv.find((a) => a.startsWith('--since='));
 const SINCE = sinceArg ? sinceArg.slice(8) : '2026-10-13';
@@ -37,16 +38,16 @@ const html = (title, kind) => {
     return `<!doctype html><html><head><meta charset="utf-8"><style>
 html,body{margin:0;width:600px;height:400px;overflow:hidden}
 body{background:linear-gradient(135deg,${a},${b});color:#fff;font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 44px;box-sizing:border-box}
-.k{font-size:20px;color:rgba(255,255,255,.75);margin-bottom:16px}.t{font-size:36px;font-weight:800;line-height:1.35;word-break:keep-all}.b{font-size:34px;margin-top:20px}
+.k{font-size:24px;color:rgba(255,255,255,.8);margin-bottom:18px;letter-spacing:.5px}.t{font-size:54px;font-weight:800;line-height:1.28;word-break:keep-all;text-shadow:0 3px 12px rgba(0,0,0,.35)}.b{font-size:44px;margin-top:22px}
 </style></head><body><div class="k">Quiz-Rank.com · ${kind === 'worldcup' ? '이상형 월드컵' : '퀴즈'}</div><div class="t">${esc(title)}</div><div class="b">${emojiFor(kind, title)}</div></body></html>`;
 };
 
 const dir = mkdtempSync(join(tmpdir(), 'title-thumbs-'));
 let made = 0, idx = 0;
 for (const [table, kind] of [['quizzes', 'quiz'], ['worldcups', 'worldcup']]) {
-    const { data, error } = await sb.from(table).select('id, title, thumbnail_url, has_thumbnail_data, created_at').eq('status', 'published');
+    const { data, error } = await sb.from(table).select(table === 'quizzes' ? 'id, title, thumbnail_url, has_thumbnail_data, created_at, reveal_mode' : 'id, title, thumbnail_url, has_thumbnail_data, created_at').eq('status', 'published');
     if (error) { console.error(error.message); process.exit(1); }
-    const targets = (data || []).filter((r) => !r.thumbnail_url && !r.has_thumbnail_data && r.created_at >= SINCE);
+    const targets = (data || []).filter((r) => !r.thumbnail_url && r.created_at >= SINCE && (force ? !r.reveal_mode : !r.has_thumbnail_data));
     console.log(`${table}: 대상 ${targets.length}개`);
     for (const r of targets) {
         idx++;

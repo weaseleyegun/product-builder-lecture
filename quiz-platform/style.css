@@ -403,3 +403,16 @@ body .btn-option::before {
 .score-pop { display: inline-block; animation: scorePop 0.6s ease; }
 
 body #time-hud { width: calc(100% - 2rem); margin: 0.9rem auto 0.8rem; }
+
+/* 이미지 문제: 고정 비율 틀 없이 사진 전체가 보이게 */
+body .quiz-container { width: 100%; }
+body .yt-placeholder.is-image { aspect-ratio: auto; height: auto; overflow: visible; background: none; border: none; box-shadow: none; padding: 0; }
+body .yt-placeholder.is-image #image-frame { max-width: 880px; border-radius: 16px; border: 1px solid var(--border-color); }
+body .yt-placeholder.is-image #time-hud { width: 100%; max-width: 880px; margin: 0 auto 0.8rem; }
+
+/* 선택 안 된 모드 버튼(인라인 배경이 카드색)은 그라데이션을 걷어 내 선택 상태가 한눈에 구분되게 */
+.btn-primary[style*="background-color: var(--card-bg)"] { background-image: none; box-shadow: none; }
+.btn-primary[style*="background-color: var(--primary-color)"] { background-image: var(--grad); }
+body .round-btn.disabled { opacity: 0.3; filter: grayscale(1); }
+
+body .worldcup-container { width: 100%; }

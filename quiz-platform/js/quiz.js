@@ -106,8 +106,11 @@ async function fetchQuizData() {
 
         // 영상/이미지 문제가 하나도 없는 퀴즈(텍스트 퀴즈)는 '노래 맞추기' 제목을 쓰지 않는다
         var roundHeading = document.getElementById('round-heading');
-        if (roundHeading && allQuizQuestions.length > 0 && allQuizQuestions.every(function (q) { return q.isText; })) {
-            roundHeading.innerText = '📝 퀴즈';
+        if (roundHeading && allQuizQuestions.length > 0) {
+            var isImg = function (q) { return !q.isText && typeof q.videoId === 'string' && q.videoId.indexOf('http') === 0; };
+            if (allQuizQuestions.every(function (q) { return q.isText; })) roundHeading.innerText = '📝 퀴즈';
+            else if (allQuizQuestions.every(isImg)) roundHeading.innerText = '🖼 사진 퀴즈';
+            else roundHeading.innerText = '🎵 노래 맞추기 퀴즈';
         }
 
         // Update round selection screen
@@ -436,6 +439,8 @@ function loadQuestion(index) {
     var imagePlayer = document.getElementById('image-player');
     var mediaControls = document.querySelector('.media-controls');
 
+    var ytHolder = document.querySelector('.yt-placeholder');
+    if (ytHolder) ytHolder.classList.toggle('is-image', isImage);   // 이미지 문제는 16:9 틀에 가두지 않고 사진 크기대로 보여 준다
     if (playerDiv) {
         resetRevealUI();
         if (!imagePlayer) {
@@ -781,6 +786,14 @@ function showResult() {
         : '';
     var rateEl = document.getElementById('result-rate');
     if (rateEl) rateEl.innerText = rateText;
+    // 정답률에 맞는 한마디
+    if (rateEl && totalAnswered > 0) {
+        var rate = correctCount / totalAnswered;
+        var msg = rate >= 0.9 ? '🏆 거의 완벽해요! 이 분야 고수시네요.' : rate >= 0.7 ? '👏 훌륭해요! 조금만 더 하면 만점이에요.' : rate >= 0.4 ? '🙂 나쁘지 않아요. 다시 도전해서 기록을 올려 보세요.' : '💪 아직 몸풀기예요. 한 번 더 도전해 볼까요?';
+        var msgEl = document.getElementById('result-msg');
+        if (!msgEl) { msgEl = document.createElement('p'); msgEl.id = 'result-msg'; msgEl.style.cssText = 'font-size:1.05rem;margin:0.4rem 0 1.4rem;color:var(--text-color);'; rateEl.parentNode.insertBefore(msgEl, rateEl.nextSibling); }
+        msgEl.textContent = msg;
+    }
 
     // Send result to backend
     if (quizId && totalAnswered > 0) {
