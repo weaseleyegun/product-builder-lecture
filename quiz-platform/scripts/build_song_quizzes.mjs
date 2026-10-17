@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { SONG_QUIZZES } from '../content/song_quizzes.mjs';
 import { SONG_QUIZZES_B } from '../content/song_quizzes_b.mjs';
 import { SONG_QUIZZES_C } from '../content/song_quizzes_c.mjs';
+import { SONG_QUIZZES_D } from '../content/song_quizzes_d.mjs';
 import { validateQuizDraft } from '../src/quality/validate.js';
 import { normalizeText, isBlocked } from '../src/quality/constants.js';
 
@@ -28,7 +29,7 @@ const cmd = args[0];
 const onlyArg = (args.find((a) => a.startsWith('--only=')) || '').slice(7);
 const dry = args.includes('--dry');
 const allowWeak = args.includes('--allow-weak');
-const quizzes = [...SONG_QUIZZES, ...SONG_QUIZZES_B, ...SONG_QUIZZES_C].filter((q) => !onlyArg || q.key === onlyArg);
+const quizzes = [...SONG_QUIZZES, ...SONG_QUIZZES_B, ...SONG_QUIZZES_C, ...SONG_QUIZZES_D].filter((q) => !onlyArg || q.key === onlyArg);
 
 const cache = existsSync(CACHE) ? JSON.parse(readFileSync(CACHE, 'utf8')) : {};
 const save = () => { mkdirSync(dirname(CACHE), { recursive: true }); writeFileSync(CACHE, JSON.stringify(cache, null, 1)); };

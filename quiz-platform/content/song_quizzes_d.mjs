@@ -1,0 +1,122 @@
+// song_quizzes_d.mjs - 노래 맞추기 4차 묶음: 특정 가수 하나가 아니라 "공통점"(세대, 소속사, 차트, 데뷔곡)으로 묶은 퀴즈.
+// 운영 원칙: 한 가수만 다루는 퀴즈는 줄이고, 여러 가수를 한 주제로 묶는다. (docs/private/STATUS.md 38번 참고)
+
+export const SONG_QUIZZES_D = [
+    {
+        key: 'gen4-idol',
+        title: '4세대 아이돌 히트곡 맞추기 — 걸그룹·보이그룹 총출동',
+        blurb: '아이브, 뉴진스, 에스파, 르세라핌, 스트레이 키즈, 투모로우바이투게더, 엔하이픈 등 2020년대를 이끄는 4세대 아이돌의 대표곡을 걸그룹과 보이그룹 구분 없이 한자리에 모았습니다. 틱톡과 릴스에서 자주 들었던 후렴을 떠올리며 제목을 맞혀 보세요.',
+        songs: [
+            ['아이브', 'LOVE DIVE'], ['아이브', 'ELEVEN'], ['뉴진스', 'Hype Boy'], ['뉴진스', 'Ditto'], ['뉴진스', 'Super Shy'],
+            ['에스파', 'Next Level'], ['에스파', 'Supernova'], ['르세라핌', 'ANTIFRAGILE'], ['르세라핌', 'Perfect Night'], ['(여자)아이들', 'TOMBOY'],
+            ['(여자)아이들', 'Queencard'], ['있지', '달라달라'], ['있지', 'WANNABE'], ['스트레이 키즈', 'God\'s Menu'], ['스트레이 키즈', 'S-Class'],
+            ['TXT', 'Sugar Rush Ride'], ['TXT', 'CROWN'], ['엔하이픈', 'Fever'], ['ATEEZ', 'Say My Name'], ['제로베이스원', 'In Bloom'],
+            ['RIIZE', 'Get A Guitar'], ['아일릿', 'Magnetic'], ['베이비몬스터', 'SHEESH'], ['NMIXX', 'O.O'], ['스테이씨', 'ASAP'],
+            ['KISS OF LIFE', 'Sticky'], ['트레저', 'MMM'], ['보이넥스트도어', 'One and Only'], ['투어스', 'plot twist'], ['르세라핌', 'UNFORGIVEN'],
+        ],
+    },
+    {
+        key: 'gen3-idol',
+        title: '3세대 아이돌 히트곡 맞추기 — 방탄·엑소·트와이스·블랙핑크 시대',
+        blurb: '2010년대 중반 K-POP의 세계화를 이끈 3세대 아이돌의 대표곡을 모았습니다. 방탄소년단, 엑소, 트와이스, 블랙핑크, 레드벨벳, 세븐틴처럼 이름만 들어도 떠오르는 그룹들의 곡을 듣고 제목을 맞혀 보세요.',
+        songs: [
+            ['방탄소년단', 'DNA'], ['방탄소년단', 'Spring Day'], ['방탄소년단', 'FIRE'], ['엑소', 'Growl'], ['엑소', 'Love Shot'],
+            ['엑소', 'Call Me Baby'], ['트와이스', 'TT'], ['트와이스', 'Fancy'], ['트와이스', 'Cheer Up'], ['블랙핑크', 'DDU-DU DDU-DU'],
+            ['블랙핑크', 'Kill This Love'], ['블랙핑크', 'How You Like That'], ['레드벨벳', 'Red Flavor'], ['레드벨벳', 'Psycho'], ['레드벨벳', 'Dumb Dumb'],
+            ['마마무', 'Hip'], ['마마무', 'Starry Night'], ['세븐틴', 'Very Nice'], ['세븐틴', 'Don\'t Wanna Cry'], ['NCT 127', 'Kick It'],
+            ['갓세븐', 'Just Right'], ['몬스타엑스', 'Shoot Out'], ['모모랜드', 'BBoom BBoom'], ['여자친구', 'Time for the moon night'], ['여자친구', 'Me Gustas Tu'],
+            ['에이핑크', 'Remember'], ['아이오아이', 'Very Very Very'], ['워너원', 'Energetic'], ['위너', 'Really Really'], ['아이콘', '사랑을 했다'],
+        ],
+    },
+    {
+        key: 'gen2-idol',
+        title: '2세대 아이돌 히트곡 맞추기 — 소녀시대·빅뱅·원더걸스 전성기',
+        blurb: '한류 1세대에 이어 K-POP 전성기를 열었던 2세대 아이돌의 대표곡을 걸그룹과 보이그룹 구분 없이 모았습니다. 소녀시대, 빅뱅, 원더걸스, 2NE1, 카라, 슈퍼주니어, 샤이니의 곡들이니 부모님 세대와 함께 풀어도 재미있습니다.',
+        songs: [
+            ['소녀시대', 'Gee'], ['소녀시대', 'Into the New World'], ['원더걸스', 'Tell Me'], ['원더걸스', 'Nobody'], ['카라', 'Mister'],
+            ['카라', 'Lupin'], ['2NE1', 'I Am The Best'], ['2NE1', 'Fire'], ['빅뱅', '거짓말'], ['빅뱅', 'Fantastic Baby'],
+            ['슈퍼주니어', 'Sorry, Sorry'], ['샤이니', 'Ring Ding Dong'], ['샤이니', 'Lucifer'], ['2PM', 'Heartbeat'], ['동방신기', 'Mirotic'],
+            ['f(x)', 'Electric Shock'], ['f(x)', 'Rum Pum Pum Pum'], ['티아라', 'Roly-Poly'], ['씨스타', 'Touch My Body'], ['브라운아이드걸스', 'Abracadabra'],
+            ['2AM', '죽어도 못 보내'], ['비스트', 'Fiction'], ['인피니트', 'Be Mine'], ['소녀시대', 'Genie'], ['미쓰에이', 'Bad Girl Good Girl'],
+            ['포미닛', 'Hot Issue'], ['빅뱅', 'Haru Haru'], ['샤이니', 'Replay'], ['시크릿', 'Love is Move'], ['에이핑크', 'No No No'],
+        ],
+    },
+    {
+        key: 'billboard-kpop',
+        title: '빌보드 핫 100에 오른 K-POP 맞추기 — 강남스타일부터 APT.까지',
+        blurb: '미국 빌보드 핫 100에 이름을 올린 K-POP 곡들을 모았습니다. 싸이의 강남스타일로 시작해 방탄소년단, 블랙핑크, 뉴진스, 로제의 곡까지 세계 차트를 뒤흔든 노래의 제목을 맞혀 보세요.',
+        songs: [
+            ['싸이', 'Gangnam Style'], ['싸이', 'Gentleman'], ['방탄소년단', 'Dynamite'], ['방탄소년단', 'Butter'], ['방탄소년단', 'Permission to Dance'],
+            ['방탄소년단', 'Life Goes On'], ['방탄소년단', 'Fake Love'], ['방탄소년단', 'IDOL'], ['방탄소년단', 'Boy With Luv'], ['방탄소년단', 'MIC Drop'],
+            ['방탄소년단', 'Yet To Come'], ['정국', 'Seven'], ['정국', '3D'], ['정국', 'Standing Next to You'], ['지민', 'Like Crazy'],
+            ['블랙핑크', 'Pink Venom'], ['블랙핑크', 'Shut Down'], ['블랙핑크', 'How You Like That'], ['블랙핑크', 'Lovesick Girls'], ['블랙핑크', 'DDU-DU DDU-DU'],
+            ['블랙핑크', 'Kill This Love'], ['로제', 'APT.'], ['뉴진스', 'Super Shy'], ['트와이스', 'The Feels'], ['세븐틴', 'Super'],
+            ['슈가', 'Haegeum'], ['제이홉', 'MORE'], ['뷔', 'Slow Dancing'], ['리사', 'LALISA'], ['제니', 'Mantra'],
+        ],
+    },
+    {
+        key: 'debut-songs',
+        title: '아이돌 데뷔곡 맞추기 — 이 그룹의 첫 번째 노래는?',
+        blurb: '지금은 톱스타가 된 아이돌들이 처음 세상에 선보인 데뷔곡을 모았습니다. 소녀시대의 다시 만난 세계부터 뉴진스의 Attention까지, 세대를 넘나드는 데뷔곡의 제목을 맞혀 보세요.',
+        songs: [
+            ['방탄소년단', 'No More Dream'], ['엑소', 'MAMA'], ['트와이스', 'Like OOH-AHH'], ['블랙핑크', 'BOOMBAYAH'], ['세븐틴', '아낀다'],
+            ['스트레이 키즈', 'District 9'], ['있지', '달라달라'], ['아이브', 'ELEVEN'], ['에스파', 'Black Mamba'], ['뉴진스', 'Attention'],
+            ['르세라핌', 'FEARLESS'], ['(여자)아이들', 'LATATA'], ['소녀시대', '다시 만난 세계'], ['샤이니', 'Replay'], ['슈퍼주니어', 'Twins'],
+            ['빅뱅', '거짓말'], ['2NE1', 'Fire'], ['원더걸스', 'Irony'], ['카라', 'Break It'], ['레드벨벳', 'Happiness'],
+            ['TXT', 'CROWN'], ['엔하이픈', 'Given-Taken'], ['NCT 127', 'Fire Truck'], ['ATEEZ', 'Pirate King'], ['몬스타엑스', 'Trespass'],
+            ['마마무', 'Mr. Ambiguous'], ['아이오아이', 'Dream Girls'], ['위너', 'Empty'], ['트레저', 'BOY'], ['H.O.T.', '캔디'],
+        ],
+    },
+    {
+        key: 'label-sm',
+        title: 'SM엔터테인먼트 대표곡 맞추기 — 소녀시대부터 라이즈까지',
+        blurb: '동방신기, 슈퍼주니어, 소녀시대, 샤이니, 엑소, 레드벨벳, NCT, 에스파까지 SM엔터테인먼트 아티스트들의 대표곡을 한자리에 모았습니다. SM 특유의 사운드를 떠올리며 곡 제목을 맞혀 보세요.',
+        songs: [
+            ['보아', 'No.1'], ['동방신기', 'Mirotic'], ['동방신기', '주문'], ['슈퍼주니어', 'Sorry, Sorry'], ['슈퍼주니어', 'Mr. Simple'],
+            ['소녀시대', 'Gee'], ['소녀시대', 'Into the New World'], ['소녀시대', 'I Got a Boy'], ['샤이니', 'Ring Ding Dong'], ['샤이니', 'Lucifer'],
+            ['f(x)', 'Electric Shock'], ['f(x)', 'Rum Pum Pum Pum'], ['엑소', 'Growl'], ['엑소', 'Love Shot'], ['엑소', 'Monster'],
+            ['레드벨벳', 'Red Flavor'], ['레드벨벳', 'Psycho'], ['레드벨벳', 'Bad Boy'], ['NCT 127', 'Kick It'], ['NCT DREAM', 'Hot Sauce'],
+            ['NCT U', 'Baby Don\'t Stop'], ['WayV', 'Kick Back'], ['에스파', 'Next Level'], ['에스파', 'Supernova'], ['에스파', 'Black Mamba'],
+            ['RIIZE', 'Get A Guitar'], ['태연', 'I'], ['태연', 'Fine'], ['슬기', 'Bad Boy'], ['이특', 'Sorry'],
+        ],
+    },
+    {
+        key: 'label-yg',
+        title: 'YG엔터테인먼트 대표곡 맞추기 — 빅뱅·2NE1·블랙핑크',
+        blurb: '빅뱅, 2NE1, 위너, 아이콘, 블랙핑크, 악뮤, 트레저, 베이비몬스터까지 YG엔터테인먼트 아티스트들의 대표곡을 모았습니다. 힙합 기반의 개성 강한 사운드를 떠올리며 곡 제목을 맞혀 보세요.',
+        songs: [
+            ['빅뱅', '거짓말'], ['빅뱅', 'Fantastic Baby'], ['빅뱅', 'BANG BANG BANG'], ['빅뱅', '하루하루'], ['빅뱅', 'LOSER'],
+            ['2NE1', 'I Am The Best'], ['2NE1', 'Fire'], ['2NE1', 'Come Back Home'], ['2NE1', 'Ugly'], ['위너', 'Really Really'],
+            ['위너', 'Island'], ['아이콘', '사랑을 했다'], ['아이콘', 'Dumb & Dumber'], ['블랙핑크', 'DDU-DU DDU-DU'], ['블랙핑크', 'Kill This Love'],
+            ['블랙핑크', 'How You Like That'], ['블랙핑크', 'Pink Venom'], ['악뮤', 'RE-BYE'], ['악뮤', '200%'], ['악뮤', 'Hero'],
+            ['트레저', 'MMM'], ['트레저', 'Jikjin'], ['베이비몬스터', 'SHEESH'], ['베이비몬스터', 'Batter Up'], ['지드래곤', 'Crooked'],
+            ['태양', '눈, 코, 입'], ['싸이', 'Gangnam Style'], ['에픽하이', 'Fly'], ['로제', 'APT.'], ['제니', 'SOLO'],
+        ],
+    },
+    {
+        key: 'label-jyp',
+        title: 'JYP엔터테인먼트 대표곡 맞추기 — 원더걸스·트와이스·스트레이 키즈',
+        blurb: '박진영, 원더걸스, 2PM, 갓세븐, 데이식스, 트와이스, 스트레이 키즈, 있지, 엔믹스까지 JYP엔터테인먼트 아티스트들의 대표곡을 모았습니다. 밝고 중독성 강한 곡부터 밴드 사운드까지 폭넓은 곡의 제목을 맞혀 보세요.',
+        songs: [
+            ['박진영', '그녀는 예뻤다'], ['박진영', 'Honey'], ['원더걸스', 'Tell Me'], ['원더걸스', 'Nobody'], ['2PM', 'Heartbeat'],
+            ['2PM', 'Hands Up'], ['2AM', '죽어도 못 보내'], ['미쓰에이', 'Bad Girl Good Girl'], ['갓세븐', 'Just Right'], ['갓세븐', 'Hard Carry'],
+            ['데이식스', '예뻤어'], ['데이식스', 'Congratulations'], ['데이식스', '한 페이지가 될 수 있게'], ['트와이스', 'Like OOH-AHH'], ['트와이스', 'TT'],
+            ['트와이스', 'Cheer Up'], ['트와이스', 'Fancy'], ['스트레이 키즈', 'God\'s Menu'], ['스트레이 키즈', 'District 9'], ['스트레이 키즈', 'S-Class'],
+            ['있지', '달라달라'], ['있지', 'WANNABE'], ['있지', 'Mafia In the Morning'], ['엔믹스', 'O.O'], ['엔믹스', 'DICE'],
+            ['비', 'Rainism'], ['비', '나쁜 남자'], ['지소울', '시간이 필요해'], ['엔믹스', 'Love Me Like This'], ['트와이스', 'What is Love?'],
+        ],
+    },
+    {
+        key: 'label-hybe',
+        title: 'HYBE 레이블 대표곡 맞추기 — 방탄·세븐틴·뉴진스·르세라핌',
+        blurb: '방탄소년단, 투모로우바이투게더, 세븐틴, 르세라핌, 엔하이픈, 뉴진스, 아일릿, 보이넥스트도어까지 HYBE 소속 아티스트들의 대표곡을 모았습니다. 서로 다른 매력의 곡 제목을 맞혀 보세요.',
+        songs: [
+            ['방탄소년단', 'Dynamite'], ['방탄소년단', 'Spring Day'], ['방탄소년단', 'Butter'], ['방탄소년단', 'DNA'], ['방탄소년단', 'Boy With Luv'],
+            ['투모로우바이투게더', 'CROWN'], ['TXT', 'Sugar Rush Ride'], ['TXT', 'Blue Hour'], ['세븐틴', 'Very Nice'], ['세븐틴', 'Super'],
+            ['세븐틴', 'Don\'t Wanna Cry'], ['세븐틴', 'Maestro'], ['르세라핌', 'ANTIFRAGILE'], ['르세라핌', 'UNFORGIVEN'], ['르세라핌', 'Perfect Night'],
+            ['엔하이픈', 'Given-Taken'], ['엔하이픈', 'Fever'], ['뉴진스', 'Hype Boy'], ['뉴진스', 'Ditto'], ['뉴진스', 'Super Shy'],
+            ['아일릿', 'Magnetic'], ['아일릿', 'Cherish'], ['보이넥스트도어', 'One and Only'], ['투어스', 'plot twist'], ['프로미스나인', 'Supersonic'],
+            ['여자친구', 'Time for the moon night'], ['여자친구', 'Me Gustas Tu'], ['정국', 'Seven'], ['지민', 'Like Crazy'], ['르세라핌', 'FEARLESS'],
+        ],
+    },
+];
