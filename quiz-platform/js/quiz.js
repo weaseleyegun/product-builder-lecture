@@ -802,6 +802,13 @@ function showResult() {
         : '';
     var rateEl = document.getElementById('result-rate');
     if (rateEl) rateEl.innerText = rateText;
+    // 오늘의 퀴즈(?daily=1)를 끝냈으면 연속 참여 일수를 올린다
+    if (urlParams.get('daily') === '1' && typeof QRStreak !== 'undefined') {
+        var st = QRStreak.complete();
+        var dEl = document.getElementById('daily-streak');
+        if (!dEl) { dEl = document.createElement('p'); dEl.id = 'daily-streak'; dEl.style.cssText = 'font-size:1.1rem;font-weight:800;margin:0.2rem 0 0.8rem;color:var(--accent);'; document.getElementById('final-score').parentNode.parentNode.insertBefore(dEl, document.getElementById('result-rate')); }
+        dEl.textContent = '🔥 오늘의 퀴즈 ' + st.streak + '일 연속 참여 중! 내일 새 퀴즈가 열려요.';
+    }
     if (challenge) {
         var vs = document.getElementById('challenge-result');
         if (!vs) { vs = document.createElement('p'); vs.id = 'challenge-result'; vs.style.cssText = 'font-size:1.05rem;font-weight:700;margin:0.2rem 0 0.8rem;'; document.getElementById('final-score').parentNode.parentNode.insertBefore(vs, document.getElementById('result-rate')); }

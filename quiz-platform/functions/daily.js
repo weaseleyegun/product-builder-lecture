@@ -8,7 +8,7 @@ export async function onRequestGet() {
         if (r.ok) {
             const { slug, id } = await r.json();
             const key = slug || id;
-            if (typeof key === 'string' && /^[A-Za-z0-9-]{3,64}$/.test(key)) target = `${SITE}/quiz-play?id=${encodeURIComponent(key)}`;
+            if (typeof key === 'string' && /^[A-Za-z0-9-]{3,64}$/.test(key)) target = `${SITE}/quiz-play?id=${encodeURIComponent(key)}&daily=1`;
         }
     } catch { /* 목록으로 대체 */ }
     return new Response(null, { status: 302, headers: { Location: target, 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });

@@ -272,6 +272,29 @@ document.addEventListener('DOMContentLoaded', function () {
     if (isWorldcupList && typeof applySortWorldcup === 'function') applySortWorldcup('latest'); else fetchWorldcups(isHome ? 'latest' : 'rank');
     fetchNewQuizzes();
 
+    // 홈: 오늘의 퀴즈 카드 (제목, 연속 참여, 완료 표시)
+    (async function initDailyCard() {
+        var card = document.getElementById('daily-card');
+        if (!card) return;
+        try {
+            var r = await fetch(API_BASE_URL + '/api/daily-pick');
+            if (!r.ok) return;
+            var d = await r.json();
+            document.getElementById('daily-title').textContent = d.title || '오늘의 퀴즈';
+            var st = (typeof QRStreak !== 'undefined') ? QRStreak.status() : { doneToday: false, streak: 0 };
+            var chip = document.getElementById('daily-streak-chip');
+            if (st.streak > 0) { chip.textContent = '🔥 ' + st.streak + '일 연속'; chip.style.display = ''; }
+            if (st.doneToday) {
+                document.getElementById('daily-sub').textContent = '오늘 퀴즈를 완료했어요! 내일 새 퀴즈가 열려요.';
+                document.getElementById('daily-cta').textContent = '다시 풀기 →';
+                card.classList.add('done');
+            } else if (st.streak > 0) {
+                document.getElementById('daily-sub').textContent = '오늘 참여하면 ' + (st.streak + 1) + '일 연속이 돼요!';
+            }
+            card.style.display = '';
+        } catch (e) { /* 카드는 숨긴 채로 둔다 */ }
+    })();
+
     // 글로벌 검색 기능 구현
     var globalSearchInput = document.getElementById('global-search');
     if (globalSearchInput) {

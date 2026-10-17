@@ -20,7 +20,7 @@
     <meta name="twitter:description" content="K-POP 아이돌과 애니 캐릭터, 세계 명소와 명화 시간이 지날수록 선명해지는 사진을 보고 빨리 맞히는 퀴즈와 이상형 월드컵을 무료로 즐겨 보세요. 속담·맞춤법 같은 해설 퀴즈도 있고, 회원가입 없이 바로 플레이할 수 있습니다.">
     <title>Quiz-Rank.com — K-POP·애니 사진 퀴즈와 이상형 월드컵</title>
     <meta name="description" content="K-POP 아이돌과 애니 캐릭터, 세계 명소와 명화 시간이 지날수록 선명해지는 사진을 보고 빨리 맞히는 퀴즈와 이상형 월드컵을 무료로 즐겨 보세요. 속담·맞춤법 같은 해설 퀴즈도 있고, 회원가입 없이 바로 플레이할 수 있습니다.">
-    <link rel="stylesheet" href="style.css?v=20261017sh1">
+    <link rel="stylesheet" href="style.css?v=20261017sh2">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
     <meta name="google-adsense-account" content="ca-pub-7525260897274073">
     <!-- Google AdSense -->
@@ -92,6 +92,18 @@
                         <a class="btn-hero" href="worldcup-list.html">🏆 월드컵</a>
                     </div>
                 </section>
+
+                <a id="daily-card" class="daily-card" href="/daily" style="display: none;">
+                    <div class="daily-left">
+                        <span class="daily-badge">📅 오늘의 퀴즈</span>
+                        <strong id="daily-title">오늘의 퀴즈를 불러오는 중...</strong>
+                        <span id="daily-sub" class="daily-sub">하루에 하나, 모두가 같은 퀴즈에 도전해요.</span>
+                    </div>
+                    <div class="daily-right">
+                        <span id="daily-streak-chip" class="daily-chip" style="display: none;"></span>
+                        <span id="daily-cta" class="daily-cta">도전하기 →</span>
+                    </div>
+                </a>
 
                 <!-- 통합 검색 바 (Global Search) -->
                 <div class="search-container" style="margin-bottom: 2.5rem; position: relative;">
@@ -219,7 +231,8 @@
     </footer>
 
     <script src="js/utils/theme.js"></script>
-    <script src="app.js?v=20261017ui"></script>
+    <script src="js/utils/streak.js?v=20261017s"></script>
+    <script src="app.js?v=20261017d"></script>
 </body>
 
 </html>
