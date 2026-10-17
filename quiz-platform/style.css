@@ -1,5 +1,4 @@
 /* Quiz-Rank.com 공통 스타일 — 다크 테마 전용 */
-@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&display=swap');
 
 :root {
     --bg-color: #0f0f16;
@@ -26,7 +25,7 @@
     margin: 0;
     padding: 0;
     box-sizing: border-box;
-    font-family: 'Noto Sans KR', 'Inter', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+    font-family: 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', 'Noto Sans CJK KR', system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
 
 html { scroll-behavior: smooth; }
@@ -202,7 +201,7 @@ button { cursor: pointer; font-family: inherit; border: none; border-radius: 10p
 .icon-worldcup { color: #fbbf24; }
 .icon-tier { color: #c084fc; }
 
-.badge { background: #ef4444; color: #fff; padding: 0.1rem 0.55rem; border-radius: 999px; font-size: 0.7rem; font-weight: 800; letter-spacing: 0.5px; }
+.badge { background: #dc2626; color: #fff; padding: 0.1rem 0.55rem; border-radius: 999px; font-size: 0.7rem; font-weight: 800; letter-spacing: 0.5px; }
 .section-tools { display: flex; gap: 0.75rem; align-items: center; }
 
 .view-all {
@@ -526,3 +525,8 @@ body .round-btn.challenge-pick::after { content: '친구와 같은 길이'; posi
 .admin-form input[type="text"], .admin-form textarea { transition: border-color 0.2s; font-size: 1rem; font-family: inherit; }
 .admin-form input:focus, .admin-form textarea:focus { outline: none; border-color: var(--primary-color) !important; }
 .admin-form textarea { resize: vertical; line-height: 1.6; }
+
+/* ── 로딩 중에도 자리를 잡아 화면이 밀리지 않게(CLS 방지) ── */
+.daily-card { min-height: 92px; }
+#new-quiz-grid, #daily-quiz-grid, #worldcup-grid, #tier-grid { min-height: 300px; align-content: start; }
+@media (max-width: 600px) { #new-quiz-grid, #daily-quiz-grid, #worldcup-grid { min-height: 520px; } }

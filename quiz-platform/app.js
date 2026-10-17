@@ -278,7 +278,7 @@ document.addEventListener('DOMContentLoaded', function () {
         if (!card) return;
         try {
             var r = await fetch(API_BASE_URL + '/api/daily-pick');
-            if (!r.ok) return;
+            if (!r.ok) { card.style.display = 'none'; return; }
             var d = await r.json();
             document.getElementById('daily-title').textContent = d.title || '오늘의 퀴즈';
             var st = (typeof QRStreak !== 'undefined') ? QRStreak.status() : { doneToday: false, streak: 0 };
@@ -292,7 +292,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 document.getElementById('daily-sub').textContent = '오늘 참여하면 ' + (st.streak + 1) + '일 연속이 돼요!';
             }
             card.style.display = '';
-        } catch (e) { /* 카드는 숨긴 채로 둔다 */ }
+        } catch (e) { card.style.display = 'none'; }
     })();
 
     // 글로벌 검색 기능 구현
