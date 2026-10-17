@@ -18,7 +18,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
                 // If it's the home page (index.html), show only the first 5 quizzes (already sorted by rank/play_count)
                 var isHomePage = window.location.pathname.endsWith('index.html') || window.location.pathname === '/';
-                var displayQuizzes = isHomePage ? allQuizzes.slice(0, 5) : allQuizzes;
+                var displayQuizzes = isHomePage ? allQuizzes.slice(0, 4) : allQuizzes;
 
                 renderQuizzes(grid, displayQuizzes, isHomePage);
             } else {
@@ -37,7 +37,7 @@ document.addEventListener('DOMContentLoaded', function () {
         try {
             var response = await fetch(API_BASE_URL + '/api/daily-quiz?sort=latest&limit=5');
             if (!response.ok) { grid.innerHTML = ''; return; }
-            var latest = (await response.json()).slice(0, 5);
+            var latest = (await response.json()).slice(0, 4);
             renderQuizzes(grid, latest, true);
         } catch (error) {
             console.error('Error fetching new quizzes:', error);
@@ -67,13 +67,15 @@ document.addEventListener('DOMContentLoaded', function () {
                 var isHomePage = window.location.pathname.endsWith('index.html') || window.location.pathname === '/';
 
                 if (wcGrid) {
-                    var displayWorldcups = isHomePage ? allWorldcups.slice(0, 5) : allWorldcups;
+                    var displayWorldcups = isHomePage ? allWorldcups.slice(0, 4) : allWorldcups;
                     renderWorldcups(wcGrid, displayWorldcups);
                 }
 
                 if (tierGrid) {
-                    var displayTiers = isHomePage ? allTiers.slice(0, 5) : allTiers;
+                    var displayTiers = isHomePage ? allTiers.slice(0, 4) : allTiers;
                     renderTiers(tierGrid, displayTiers);
+                    var tierSection = document.getElementById('tier');
+                    if (tierSection && allTiers.length === 0) tierSection.style.display = 'none';   // 티어 리스트가 없으면 빈 섹션을 숨긴다
                 }
             } else {
                 if (wcGrid) wcGrid.innerHTML = '<p style="grid-column: 1 / -1; text-align: center;">데이터를 불러오는데 실패했습니다.</p>';
@@ -108,6 +110,29 @@ document.addEventListener('DOMContentLoaded', function () {
         return null;
     }
 
+    function esc(v) {
+        return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    // 퀴즈 종류 라벨 (제목 키워드로 추정): 노래 / 사진 / 일반
+    function quizKind(title) {
+        if (/노래|곡|OST|BGM|브금|오프닝|TOP 100|팝송|캐럴|음악|애니 주제가/i.test(title)) return '🎧 노래';
+        if (/사진|블러|모자이크|줌|가리기|포스터|캐릭터|얼굴/.test(title)) return '🖼 사진';
+        return '📝 퀴즈';
+    }
+
+    function isRecent(item) {
+        if (item.is_new) return true;
+        var t = Date.parse(item.published_at || item.created_at || '');
+        return !isNaN(t) && (Date.now() - t) < 7 * 24 * 3600 * 1000;
+    }
+
+    // 플레이 수가 적을 때는 숫자를 보여 주지 않는다(0회가 눈에 띄면 오히려 인상이 나쁘다)
+    function playsLabel(n) {
+        n = n || 0;
+        return n >= 10 ? '▶ ' + n.toLocaleString() + '회' : '';
+    }
+
     function cleanDescription(desc) {
         if (!desc) return '';
         return desc.replace(/\[THUMB:.*?\]/g, '').replace(/\[HASHTAGS:.*?\]/g, '').trim();
@@ -118,7 +143,7 @@ document.addEventListener('DOMContentLoaded', function () {
             return item.description.match(/\[HASHTAGS:(.*?)\]/)[1].split(',');
         }
         const meta = getWorldcupMeta(item.title);
-        return meta ? meta.hashtags : ['퀴즈', '월드컵'];
+        return meta ? meta.hashtags : [];
     }
 
     // Render quiz cards into the grid
@@ -138,20 +163,18 @@ document.addEventListener('DOMContentLoaded', function () {
             var thumb = item.thumbnail_url || extractThumbnail(item) || meta.thumbnail;
             var cleanDesc = cleanDescription(item.description);
 
+            var plays = playsLabel(item.play_count);
             card.innerHTML = `
-                <div class="card-image" style="background: url('${thumb}') center/cover no-repeat;">
+                <div class="card-image" style="background: url('${esc(thumb)}') center/cover no-repeat;">
                     ${(item.rank && item.rank <= 3) ? '<div class="ranking-badge">' + item.rank + '</div>' : ''}
-                    ${item.is_hot ? '<div class="hot-badge">HOT</div>' : ''}
+                    ${item.is_hot ? '<div class="hot-badge">HOT</div>' : (isRecent(item) ? '<div class="new-badge">NEW</div>' : '')}
+                    <span class="card-type">${quizKind(item.title)}</span>
                 </div>
                 <div class="card-content">
-                    <h3 class="card-title">${item.title}</h3>
-                    <p class="card-desc">${cleanDesc.substring(0, 60)}${cleanDesc.length > 60 ? '...' : ''}</p>
-                    <div class="card-tags">
-                        ${hashtags.slice(0, 3).map(tag => '<span class="tag">#' + tag.trim() + '</span>').join('')}
-                    </div>
+                    <h3 class="card-title">${esc(item.title)}</h3>
                     <div class="card-stats">
-                        <span>▶ ${(item.play_count || 0).toLocaleString()}회 실행</span>
-                        <span class="success-rate">✅ ${(item.correct_rate || 0).toFixed(1)}%</span>
+                        <span>${plays}</span>
+                        ${item.play_count >= 10 ? '<span class="success-rate">정답률 ' + (item.correct_rate || 0).toFixed(0) + '%</span>' : ''}
                     </div>
                 </div>
             `;
@@ -185,14 +208,13 @@ document.addEventListener('DOMContentLoaded', function () {
                 '</div>';
 
             card.innerHTML = `
-                <div class="card-image" style="${imageStyle}"></div>
+                <div class="card-image" style="${imageStyle}">
+                    ${isRecent(item) ? '<div class="new-badge">NEW</div>' : ''}
+                    <span class="card-type">🏆 월드컵</span>
+                </div>
                 <div class="card-content">
-                    <h3>${item.title}</h3>
-                    <p>${cleanDesc.substring(0, 50)}...</p>
-                    <div class="card-stats" style="margin-top: 0.5rem; font-size: 0.85rem; color: var(--text-muted);">
-                        <span>▶ ${(item.play_count || 0).toLocaleString()}회 실행</span>
-                    </div>
-                    ${tagsHtml}
+                    <h3>${esc(item.title)}</h3>
+                    <div class="card-stats"><span>${playsLabel(item.play_count)}</span></div>
                 </div>
             `;
             card.onclick = function () { location.href = playUrl; };
@@ -220,13 +242,10 @@ document.addEventListener('DOMContentLoaded', function () {
                 : `background: ${gradient};`;
 
             card.innerHTML = `
-                <div class="card-image" style="${imageStyle}"></div>
+                <div class="card-image" style="${imageStyle}"><span class="card-type">🏅 티어</span></div>
                 <div class="card-content">
-                    <h3>${item.title}</h3>
-                    <p>티어 리스트/랭킹 만들기</p>
-                    <div class="card-stats" style="margin-top: 0.5rem; font-size: 0.85rem; color: var(--text-muted);">
-                        <span>▶ ${(item.play_count || 0).toLocaleString()}회 실행</span>
-                    </div>
+                    <h3>${esc(item.title)}</h3>
+                    <div class="card-stats"><span>${playsLabel(item.play_count)}</span></div>
                 </div>
             `;
             card.onclick = function () { location.href = playUrl; };
@@ -269,7 +288,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     return title.includes(searchTerm) || desc.includes(searchTerm);
                 });
                 // 검색 중일 때는 slice 하지 않고 전체 검색 결과를 보여줌 (홈페이지 포함)
-                renderQuizzes(quizGrid, searchTerm ? filteredQuizzes : (isHomePage ? allQuizzes.slice(0, 5) : allQuizzes), isHomePage);
+                renderQuizzes(quizGrid, searchTerm ? filteredQuizzes : (isHomePage ? allQuizzes.slice(0, 4) : allQuizzes), isHomePage);
             }
 
             // 2. 월드컵 필터링
@@ -280,7 +299,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     var desc = (w.description || "").toLowerCase();
                     return title.includes(searchTerm) || desc.includes(searchTerm);
                 });
-                renderWorldcups(wcGrid, searchTerm ? filteredWcs : (isHomePage ? allWorldcups.slice(0, 5) : allWorldcups));
+                renderWorldcups(wcGrid, searchTerm ? filteredWcs : (isHomePage ? allWorldcups.slice(0, 4) : allWorldcups));
             }
 
             // 3. 티어 리스트 필터링
@@ -291,7 +310,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     var desc = (t.description || "").toLowerCase();
                     return title.includes(searchTerm) || desc.includes(searchTerm);
                 });
-                renderTiers(tierGrid, searchTerm ? filteredTiers : (isHomePage ? allTiers.slice(0, 5) : allTiers));
+                renderTiers(tierGrid, searchTerm ? filteredTiers : (isHomePage ? allTiers.slice(0, 4) : allTiers));
             }
         });
     }

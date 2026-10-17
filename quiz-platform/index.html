@@ -20,7 +20,7 @@
     <meta name="twitter:description" content="K-POP 아이돌과 애니 캐릭터, 세계 명소와 명화 사진을 힌트로 조금씩 드러내며 맞히는 퀴즈와 이상형 월드컵을 무료로 즐겨 보세요. 속담·맞춤법 같은 해설 퀴즈도 있고, 회원가입 없이 바로 플레이할 수 있습니다.">
     <title>Quiz-Rank.com — K-POP·애니 사진 퀴즈와 이상형 월드컵</title>
     <meta name="description" content="K-POP 아이돌과 애니 캐릭터, 세계 명소와 명화 사진을 힌트로 조금씩 드러내며 맞히는 퀴즈와 이상형 월드컵을 무료로 즐겨 보세요. 속담·맞춤법 같은 해설 퀴즈도 있고, 회원가입 없이 바로 플레이할 수 있습니다.">
-    <link rel="stylesheet" href="style.css?v=20260303_0025">
+    <link rel="stylesheet" href="style.css?v=20261017ui">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
     <meta name="google-adsense-account" content="ca-pub-7525260897274073">
     <!-- Google AdSense -->
@@ -49,7 +49,7 @@
                         <path d="M9 18V5l12-2v13"></path>
                         <circle cx="6" cy="18" r="3"></circle>
                         <circle cx="18" cy="16" r="3"></circle>
-                    </svg></span> 오늘의 퀴즈</a>
+                    </svg></span> 퀴즈</a>
             <a href="worldcup-list.html"><span class="section-icon icon-worldcup nav-icon"><svg
                         xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
                         stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
@@ -59,7 +59,7 @@
                         <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path>
                         <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path>
                         <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path>
-                    </svg></span> 이상형 월드컵</a>
+                    </svg></span> 월드컵</a>
             <a href="tier-list.html"><span class="section-icon icon-tier nav-icon"><svg
                         xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
                         stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
@@ -95,9 +95,19 @@
             </aside>
 
             <div class="main-sections">
+                <section class="hero">
+                    <h1>듣고, 보고, 맞히는 <em>퀴즈 놀이터</em></h1>
+                    <p>K-POP·애니·팝송 노래 맞추기부터 사진 힌트 퀴즈, 이상형 월드컵까지. 회원가입 없이 바로 시작하세요.</p>
+                    <div class="hero-actions">
+                        <a class="btn-hero primary" href="quiz-list.html">🎧 퀴즈 시작하기</a>
+                        <a class="btn-hero" href="/daily">📅 오늘의 퀴즈</a>
+                        <a class="btn-hero" href="worldcup-list.html">🏆 월드컵</a>
+                    </div>
+                </section>
+
                 <!-- 통합 검색 바 (Global Search) -->
                 <div class="search-container" style="margin-bottom: 2.5rem; position: relative;">
-                    <input type="text" id="global-search" placeholder="맞추기, 인기 월드컵, 티어 리스트를 검색해보세요! (예: 싸이월드 감성 노래 맞추기)"
+                    <input type="text" id="global-search" placeholder="퀴즈·월드컵 검색 (예: BTS, 애니 오프닝, 팝송)"
                         style="width: 100%; padding: 1.2rem 2rem; font-size: 1.1rem; border-radius: 50px; border: 2px solid var(--border-color); background: var(--card-bg); color: var(--text-color); box-shadow: var(--shadow); transition: border-color 0.2s; outline: none;">
                     <span
                         style="position: absolute; right: 20px; top: 50%; transform: translateY(-50%); color: var(--text-muted); pointer-events: none; display: flex; align-items: center; justify-content: center;"><svg
@@ -108,10 +118,7 @@
                         </svg></span>
                 </div>
 
-                <a href="/daily" class="daily-banner" style="display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:1rem 1.4rem;margin:0 0 1.5rem;border-radius:16px;border:1px solid var(--border-color);background:var(--card-bg);color:inherit;text-decoration:none;box-shadow:var(--shadow);">
-                    <span><strong style="font-size:1.1rem;">📅 오늘의 퀴즈</strong><br><span style="opacity:.8;font-size:.95rem;">하루에 하나, 모두가 같은 퀴즈에 도전해 보세요. 풀면 해설이 바로 나옵니다.</span></span>
-                    <span style="font-weight:800;white-space:nowrap;">도전하기 →</span>
-                </a>
+
 
                 <!-- 새로 나온 퀴즈 (최근 공개 순) -->
                 <section id="new-quizzes" class="category-section">
@@ -136,10 +143,10 @@
                                         <path d="M9 18V5l12-2v13"></path>
                                         <circle cx="6" cy="18" r="3"></circle>
                                         <circle cx="18" cy="16" r="3"></circle>
-                                    </svg></span> 맞추기</h2>
+                                    </svg></span> 인기 퀴즈</h2>
                             <span class="badge">HOT</span>
                         </div>
-                        <div style="display: flex; gap: 1rem; align-items: center;">
+                        <div class="section-tools">
                             <button class="btn-create quiz" onclick="location.href='quiz-create.html'">+ 퀴즈 만들기</button>
                             <a href="quiz-list.html" class="view-all">전체보기 <span class="arrow">&rarr;</span></a>
                         </div>
@@ -162,9 +169,8 @@
                                     <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path>
                                     <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path>
                                 </svg></span> 월드컵</h2>
-                        <div style="display: flex; gap: 1rem; align-items: center;">
-                            <button class="btn-create worldcup" onclick="location.href='worldcup-create.html'">+ 월드컵
-                                만들기</button>
+                        <div class="section-tools">
+                            <button class="btn-create worldcup" onclick="location.href='worldcup-create.html'">+ 월드컵 만들기</button>
                             <a href="worldcup-list.html" class="view-all">전체보기 <span class="arrow">&rarr;</span></a>
                         </div>
                     </div>
@@ -188,9 +194,8 @@
                                     <circle cx="12" cy="17" r="5"></circle>
                                     <path d="M12 18v-2h-.5"></path>
                                 </svg></span> 티어 리스트</h2>
-                        <div style="display: flex; gap: 1rem; align-items: center;">
-                            <button class="btn-create tier" onclick="location.href='worldcup-create.html'">+ 티어 리스트
-                                만들기</button>
+                        <div class="section-tools">
+                            <button class="btn-create tier" onclick="location.href='worldcup-create.html'">+ 티어 리스트 만들기</button>
                             <a href="tier-list.html" class="view-all">전체보기 <span class="arrow">&rarr;</span></a>
                         </div>
                     </div>
@@ -226,7 +231,7 @@
     </footer>
 
     <script src="js/utils/theme.js"></script>
-    <script src="app.js?v=20261017"></script>
+    <script src="app.js?v=20261017ui"></script>
 </body>
 
 </html>
