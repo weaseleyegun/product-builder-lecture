@@ -679,11 +679,7 @@ function showAnswerResult(isCorrect) {
         }
     } else {
         nextBtn.style.display = 'inline-block';
-
-        // UX IMPROVEMENT: Auto-scroll to the next button so the user doesn't have to scroll manually
-        setTimeout(function () {
-            nextBtn.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }, 100);
+        // 정답을 고른 뒤에 화면을 자동으로 내리지 않는다(그림·영상이 잘려 불편하다는 의견). 다음 문제는 버튼이나 Enter·스페이스·→ 키로 넘어간다.
 
         nextBtn.onclick = function () {
             try {
