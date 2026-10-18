@@ -568,6 +568,17 @@ body .round-btn.challenge-pick::after { content: '친구와 같은 길이'; posi
 
 .bal-options:not([data-n="2"]) > .bal-vs { display: none; }
 
+/* 바둑판(선택지 4개 이상): 정사각 칸을 격자로 놓고 번호 + 체크. 9칸은 휴대폰에서도 3×3을 유지한다 */
+.bal-options.board { gap: 0.7rem; max-width: 760px; margin-left: auto; margin-right: auto; }
+.bal-options.board[data-n="4"] { grid-template-columns: repeat(2, 1fr); max-width: 520px; }
+.bal-options.board .bal-opt { border-radius: 16px; border-width: 3px; }
+.bal-options.board .bal-img { aspect-ratio: 1 / 1; }
+.bal-options.board .bal-label { padding: 0.55rem 0.4rem 0.7rem; font-size: 1rem; text-align: center; }
+.bal-options.board .bal-opt.selected { border-color: #fbbf24; box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.4), var(--hover-shadow); }
+.bal-options.board .bal-opt.selected .bal-img::after { content: ''; position: absolute; inset: 0; background: rgba(251, 191, 36, 0.18); z-index: 1; }
+.bal-options.board .bal-check { top: 0.4rem; right: 0.4rem; width: 2.1rem; height: 2.1rem; background: #fbbf24; color: #1b1405; font-size: 1.2rem; z-index: 3; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45); }
+.bal-options.board.revealed .bal-opt.selected .bal-img::after { display: none; }
+
 /* 결과(퍼센트) */
 .bal-result { position: absolute; inset: 0; display: none; flex-direction: column; justify-content: flex-end; background: linear-gradient(to top, rgba(8, 8, 14, 0.92) 0%, rgba(8, 8, 14, 0.55) 55%, rgba(8, 8, 14, 0.1) 100%); padding: 0.8rem; text-align: left; z-index: 1; }
 .bal-pct { font-size: clamp(1.6rem, 5vw, 2.6rem); font-weight: 900; line-height: 1; letter-spacing: -1px; }
@@ -613,6 +624,17 @@ body .round-btn.challenge-pick::after { content: '친구와 같은 길이'; posi
     .bal-panel { padding: 1.6rem 1rem; }
     .bal-options { gap: 0.6rem; }
     .bal-options[data-n="5"], .bal-options[data-n="6"], .bal-options[data-n="7"], .bal-options[data-n="8"], .bal-options[data-n="9"] { grid-template-columns: repeat(2, 1fr); }
+    .bal-options.board[data-n="6"], .bal-options.board[data-n="9"] { grid-template-columns: repeat(3, 1fr); }
+    .bal-options.board { gap: 0.4rem; }
+    .bal-options.board .bal-opt { border-radius: 12px; border-width: 2px; }
+    .bal-options.board .bal-label { font-size: 0.78rem; padding: 0.35rem 0.2rem 0.5rem; letter-spacing: -0.3px; }
+    .bal-options.board .bal-check { width: 1.6rem; height: 1.6rem; font-size: 0.95rem; top: 0.25rem; right: 0.25rem; }
+    .bal-options.board .bal-result { padding: 0.4rem; }
+    .bal-options.board .bal-pct { font-size: 1.2rem; }
+    .bal-options.board .bal-votes { display: none; }
+    .bal-options.board .bal-meter { height: 5px; margin-top: 0.3rem; }
+    .bal-options.board .bal-badges { top: 0.25rem; left: 0.25rem; }
+    .bal-options.board .bal-badge { font-size: 0.62rem; padding: 0.1rem 0.4rem; }
     .bal-options[data-n="2"] .bal-img { aspect-ratio: 3 / 4; }
     .bal-label, .bal-options[data-n="2"] .bal-label { font-size: 1rem; padding: 0.65rem 0.5rem 0.8rem; }
     .bal-vs { width: 2.6rem; height: 2.6rem; font-size: 0.85rem; }

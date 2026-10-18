@@ -46,6 +46,10 @@
         return sorted.filter(function (s) { return s.n >= cut; }).map(function (s) { return s.id; });
     }
 
+    // 선택지가 4개 이상이면 '바둑판'(격자에 번호를 붙이고 체크한 뒤 선택 완료로 확정), 2~3개는 대결(VS)처럼 고르면 바로 집계한다
+    function isBoard(q) { return q.options.length >= 4; }
+    function needsConfirm(q) { return q.pick_count > 1 || isBoard(q); }
+
     // ── 화면 ─────────────────────────────
     function optionButton(o, n, i) {
         var b = document.createElement('button');
@@ -85,7 +89,7 @@
 
         var label = document.createElement('div');
         label.className = 'bal-label';
-        label.textContent = o.label;
+        label.textContent = n >= 4 ? (i + 1) + '. ' + o.label : o.label;
         b.appendChild(label);
 
         b.addEventListener('click', function () { toggle(o.id); });
@@ -101,7 +105,7 @@
         $('bal-prompt').textContent = q.prompt;
 
         var box = $('bal-options');
-        box.className = 'bal-options';
+        box.className = 'bal-options' + (isBoard(q) ? ' board' : '');
         box.dataset.n = String(q.options.length);
         box.innerHTML = '';
         q.options.forEach(function (o, i) { box.appendChild(optionButton(o, q.options.length, i)); });
@@ -112,7 +116,7 @@
             box.appendChild(vs);
         }
         updateHint();
-        $('bal-confirm').hidden = q.pick_count === 1;
+        $('bal-confirm').hidden = !needsConfirm(q);
         $('bal-confirm').disabled = true;
         $('bal-next').hidden = true;
         say($('bal-note'), '');
@@ -123,9 +127,9 @@
     function updateHint() {
         var q = questions[idx];
         var hint = $('bal-hint');
-        if (q.pick_count === 1) { hint.textContent = '하나를 골라 주세요'; return; }
+        if (q.pick_count === 1 && !isBoard(q)) { hint.textContent = '하나를 골라 주세요'; return; }
         hint.innerHTML = '';
-        hint.appendChild(document.createTextNode(q.pick_count + '개를 골라 주세요 '));
+        hint.appendChild(document.createTextNode((q.pick_count === 1 ? '딱 1개만' : '딱 ' + q.pick_count + '개만') + ' 골라 주세요 '));
         var b = document.createElement('b');
         b.textContent = '(' + picked.length + '/' + q.pick_count + ')';
         hint.appendChild(b);
@@ -145,7 +149,7 @@
             el.classList.toggle('selected', picked.indexOf(el.dataset.id) >= 0);
         });
         updateHint();
-        if (q.pick_count === 1) submit();
+        if (!needsConfirm(q)) submit();
         else $('bal-confirm').disabled = picked.length !== q.pick_count;
     }
 
@@ -168,10 +172,12 @@
             reveal(q, tally, mineNow);
         }).catch(function () {
             busy = false;
-            $('bal-confirm').disabled = q.pick_count !== 1 ? picked.length !== q.pick_count : true;
-            say($('bal-note'), '집계를 불러오지 못했어요. 선택지를 다시 눌러 주세요.');
-            if (q.pick_count === 1) picked = [];
-            Array.prototype.forEach.call($('bal-options').querySelectorAll('.bal-opt'), function (el) { el.classList.remove('selected'); });
+            $('bal-confirm').disabled = needsConfirm(q) ? picked.length !== q.pick_count : true;
+            say($('bal-note'), '집계를 불러오지 못했어요. ' + (needsConfirm(q) ? '다시 한 번 선택 완료를 눌러 주세요.' : '선택지를 다시 눌러 주세요.'));
+            if (!needsConfirm(q)) {
+                picked = [];
+                Array.prototype.forEach.call($('bal-options').querySelectorAll('.bal-opt'), function (el) { el.classList.remove('selected'); });
+            }
         });
     }
 
@@ -215,7 +221,7 @@
         if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) { el.textContent = String(to); return; }
         var start = performance.now(), dur = 700;
         function tick(now) {
-            var p = Math.min(1, (now - start) / dur);
+            var p = Math.max(0, Math.min(1, (now - start) / dur));   // rAF 시각이 start 보다 앞서면 음수가 되어 '-1%'가 깜빡이므로 0으로 막는다
             el.textContent = String(Math.round(to * (1 - Math.pow(1 - p, 3))));
             if (p < 1) requestAnimationFrame(tick);
         }

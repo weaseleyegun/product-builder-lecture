@@ -13,7 +13,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { SETS } from '../content/balance_sets.mjs';
+import { SETS as DUEL_SETS } from '../content/balance_sets.mjs';
+import { BOARD_SETS } from '../content/balance_boards.mjs';
+const SETS = [...DUEL_SETS, ...BOARD_SETS];
 import { validateBalanceDraft } from '../src/quality/balance.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -34,14 +36,24 @@ mkdirSync(join(buildDir, 'img'), { recursive: true });
 
 // ── 후보 → 내려받은 파일(줄인 JPEG) ───────────────────────
 const candCache = {};
-function candidate([dir, label, index]) {
+const upCache = {};
+const isUp = (src) => !Array.isArray(src) && src && src.up;
+function uploaded([dir, name]) {
+    upCache[dir] ??= JSON.parse(readFileSync(join(root, 'collected', dir, 'uploaded.json'), 'utf8'));
+    const u = upCache[dir].find((x) => x.name === name);
+    if (!u) throw new Error(`올려 둔 사진을 찾을 수 없음: ${dir}/${name}`);
+    return u;
+}
+function candidate(src) {
+    if (isUp(src)) { const u = uploaded(src.up); return { thumb: u.image_url, creator: u.credit.creator, license: u.credit.license, source: u.credit.source, page: u.credit.page }; }
+    const [dir, label, index] = src;
     candCache[dir] ??= JSON.parse(readFileSync(join(root, 'collected', dir, 'candidates.json'), 'utf8'));
     const row = candCache[dir].find((r) => r.label === label);
     const c = row && row.candidates[index];
     if (!c) throw new Error(`후보를 찾을 수 없음: ${dir}/${label}#${index}`);
     return c;
 }
-const keyOf = ([dir, label, index]) => `${dir}-${label}-${index}`.replace(/[^\p{L}\p{N}-]/gu, '_');
+const keyOf = (src) => (isUp(src) ? `up-${src.up[0]}-${src.up[1]}` : `${src[0]}-${src[1]}-${src[2]}`).replace(/[^\p{L}\p{N}-]/gu, '_');
 
 async function fetchImage(c) {
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -77,13 +89,29 @@ function sheetHtml(set, files) {
     return `<!doctype html><meta charset="utf-8"><style>
 body{margin:0;background:#1c1c1c;color:#eee;font:14px 'Malgun Gothic',sans-serif;width:1500px}
 .q{padding:8px 10px;border-bottom:3px solid #444}.q>b{font-size:17px;color:#9cf}.r{display:flex;gap:8px;margin-top:6px}
-figure{margin:0;width:200px}.im{width:200px;height:150px;background:#000}.im img{width:200px;height:150px;object-fit:cover}figcaption{font-size:13px;font-weight:bold;margin-top:2px}
+figure{margin:0;width:150px}.im{width:150px;height:150px;background:#000}.im img{width:150px;height:150px;object-fit:cover}figcaption{font-size:13px;font-weight:bold;margin-top:2px}
 </style><h3 style="margin:8px 10px">${esc(set.title)}</h3>` +
         set.questions.map((q, i) => `<div class="q"><b>Q${i + 1}. ${esc(q.prompt)}${q.pickCount > 1 ? ` (${q.pickCount}개 선택)` : ''}</b><div class="r">${q.options.map((op) => `<figure><div class="im"><img src="${pathToFileURL(files.get(keyOf(op.src))).href}"></div><figcaption>${esc(op.label)}</figcaption></figure>`).join('')}</div></div>`).join('');
 }
 
 // 목록 카드용 썸네일: 첫 질문의 두 사진을 나란히 + VS + 제목
+function boardThumbHtml(set, files) {
+    const opts = set.questions[0].options.slice(0, 9);
+    const short = set.title.replace(/ — .*/, '');
+    return `<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;width:600px;height:400px;overflow:hidden;background:#111;font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-serif}
+.g{position:absolute;left:0;top:0;width:600px;height:400px;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:3px;background:#111}
+.g div{background-size:cover;background-position:center}
+.bar{position:absolute;left:0;right:0;bottom:0;height:170px;background:linear-gradient(to top,rgba(8,8,14,.97),rgba(8,8,14,.8) 55%,transparent);display:flex;flex-direction:column;justify-content:flex-end;align-items:center;padding:0 20px 18px;color:#fff;text-align:center}
+.k{font-size:20px;color:#fbbf24;font-weight:800;margin-bottom:4px}.t{font-size:40px;font-weight:800;line-height:1.2;text-shadow:0 3px 12px rgba(0,0,0,.5)}
+</style></head><body>
+<div class="g">${opts.map((o) => `<div style="background-image:url('${pathToFileURL(files.get(keyOf(o.src))).href}')"></div>`).join('')}</div>
+<div class="bar"><div class="k">⚖️ 밸런스 게임 · 바둑판</div><div class="t">${esc(short)}</div></div>
+</body></html>`;
+}
+
 function thumbHtml(set, files) {
+    if (set.questions[0].options.length >= 4) return boardThumbHtml(set, files);
     const [a, b] = set.questions[0].options;
     const short = set.title.replace(/ — .*/, '');
     return `<!doctype html><html><head><meta charset="utf-8"><style>
@@ -124,7 +152,7 @@ for (const set of sets) {
         questions: set.questions.map((q) => ({ prompt: q.prompt, pickCount: q.pickCount || 1, options: q.options.map((op) => ({ id: op.id, label: op.label, image_url: urlOf(op) })) })),
         credits,
     });
-    const check = validateBalanceDraft(draftFor((op) => `${host}/storage/v1/object/public/ugc-images/preview/${keyOf(op.src)}.jpg`), { existingTitles: [], existingDescriptions: [] });
+    const check = validateBalanceDraft(draftFor((op) => (isUp(op.src) ? uploaded(op.src.up).image_url : `${host}/storage/v1/object/public/ugc-images/preview/${keyOf(op.src)}.jpg`)), { existingTitles: [], existingDescriptions: [] });
     console.log(check.ok ? '  ✅ 검증 통과' : '  ❌ 검증 실패');
     check.errors.forEach((e) => console.log('     - ' + e));
     check.warnings.forEach((e) => console.log('     ! ' + e));
@@ -132,7 +160,7 @@ for (const set of sets) {
 
     if (mode === 'preview') {
         const png = join(buildDir, `${set.slug}.png`);
-        const ok = screenshot(sheetHtml(set, allFiles), png, 1500, 70 + set.questions.length * 205);
+        const ok = screenshot(sheetHtml(set, allFiles), png, 1500, 70 + set.questions.length * 215);
         const thumb = join(buildDir, `${set.slug}-thumb.png`);
         const ok2 = screenshot(thumbHtml(set, allFiles), thumb, 600, 400);
         console.log(ok ? `  시트: ${png}` : '  시트 생성 실패', ok2 ? `\n  썸네일: ${thumb}` : '\n  썸네일 생성 실패');
@@ -153,6 +181,7 @@ for (const set of sets) {
     const urls = new Map();
     let n = 0;
     for (const src of srcs) {
+        if (isUp(src)) { urls.set(keyOf(src), uploaded(src.up).image_url); continue; }   // 이미 저장소에 올라가 있는 사진은 그대로 쓴다
         const name = `${uid}/balance-${Date.now().toString(36)}-${n++}-${Math.random().toString(36).slice(2, 8)}.jpg`;
         const res = await fetch(`${SUPABASE_URL}/storage/v1/object/ugc-images/${name}`, {
             method: 'POST',
@@ -162,7 +191,7 @@ for (const set of sets) {
         if (!res.ok) { console.error(`  업로드 실패 ${keyOf(src)}: ${res.status} ${(await res.text()).slice(0, 200)}`); process.exit(1); }
         urls.set(keyOf(src), `${SUPABASE_URL}/storage/v1/object/public/ugc-images/${name}`);
     }
-    console.log(`  ⬆ 사진 ${urls.size}장 업로드`);
+    console.log(`  ⬆ 사진 ${urls.size}장 (새로 올린 것 ${n}장)`);
 
     const draft = draftFor((op) => urls.get(keyOf(op.src)));
     const final = validateBalanceDraft(draft, { existingTitles: [], existingDescriptions: [] });
