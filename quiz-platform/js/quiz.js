@@ -507,7 +507,7 @@ function loadQuestion(index) {
         optionsContainer.style.display = 'block';
 
         var inputHtml = '<div style="display: flex; gap: 1rem; max-width: 500px; margin: 0 auto; flex-direction: column;">';
-        inputHtml += '<input type="text" id="subjective-input" placeholder="' + (question.isYear ? '발매 연도(예: 2015)를 입력해 주세요' : '정식 발매명(한국어)으로 입력해 주세요') + '" style="padding: 1rem; font-size: 1.2rem; border-radius: 12px; border: 2px solid var(--border-color); background: var(--card-bg); color: var(--text-color); outline: none;" onkeydown="if(event.key===\\\'Enter\\\') checkSubjectiveAnswer()">';
+        inputHtml += '<input type="text" id="subjective-input" placeholder="' + (question.isYear ? '발매 연도(예: 2015)를 입력해 주세요' : '정답을 입력해 주세요 (줄임말도 인정돼요)') + '" style="padding: 1rem; font-size: 1.2rem; border-radius: 12px; border: 2px solid var(--border-color); background: var(--card-bg); color: var(--text-color); outline: none;" onkeydown="if(event.key===\\\'Enter\\\') checkSubjectiveAnswer()">';
         inputHtml += '<button id="submit-subjective" class="btn-primary large" onclick="checkSubjectiveAnswer()">정답 제출</button>';
         inputHtml += '<p id="subjective-feedback" style="display: none; font-size: 1.2rem; font-weight: 800; margin-top: 1rem;"></p>';
         inputHtml += '</div>';
@@ -746,26 +746,40 @@ window.checkSubjectiveAnswer = function () {
     var correctOption = question.options.find(function (o) { return o.isCorrect; });
     var correctTitle = question.isText ? correctOption.text : extractTitle(correctOption.text);
 
-    var normalizedUser = normalizeTitle(userAnswer);
-    var normalizedCorrect = normalizeTitle(correctTitle);
-
     var isCorrect = false;
+    var matchKind = null;   // exact | substring | initials | subsequence | alias | number
 
-    // 연도 정답(예: 2012)은 정확히 일치해야 한다 ('20', '12' 같은 부분 입력이 정답 처리되면 안 된다). '2012년'도 허용.
-    var yearAnswer = /^\d{4}$/.test(correctTitle.trim());
-    if (yearAnswer) {
-        isCorrect = userAnswer.trim().replace(/\s*년$/, '') === correctTitle.trim();
-    } else
-    // Fuzzy matching logic
-    if (normalizedUser === normalizedCorrect) {
-        isCorrect = true;
+    if (window.AnswerMatch) {
+        // 줄임말(나히아=나의 히어로 아카데미아)·별명·숫자 단위까지 한곳(js/utils/answer-match.js)에서 판정한다
+        // 같은 퀴즈의 다른 정답을 입력했다면 줄임말·부분 일치로 봐주지 않도록, 문제 풀 전체의 정답을 함께 넘긴다
+        var answerPool = allQuizQuestions.map(function (qq) {
+            var co = (qq.options || []).find(function (o) { return o.isCorrect; });
+            return co ? (qq.isText ? co.text : extractTitle(co.text)) : null;
+        }).filter(Boolean);
+        var verdict = window.AnswerMatch.check(userAnswer, correctTitle, correctOption.aliases || question.aliases, answerPool);
+        isCorrect = verdict.ok;
+        matchKind = verdict.kind;
     } else {
-        var correctTitleNoParens = correctTitle.replace(/\(.*?\)/g, '').replace(/\[.*?\]/g, '');
-        var normCorrectNoParens = normalizeTitle(correctTitleNoParens);
-        // If it matches exactly without parens, or if the correct answer contains the user's input (length >= 2)
-        if (normCorrectNoParens === normalizedUser ||
-            (normalizedUser.length >= 2 && normalizedCorrect.includes(normalizedUser))) {
+        // answer-match.js 를 불러오지 못했을 때의 예전 판정(띄어쓰기·대소문자 무시, 괄호 제외, 2글자 이상 부분 일치)
+        var normalizedUser = normalizeTitle(userAnswer);
+        var normalizedCorrect = normalizeTitle(correctTitle);
+
+        // 연도 정답(예: 2012)은 정확히 일치해야 한다 ('20', '12' 같은 부분 입력이 정답 처리되면 안 된다). '2012년'도 허용.
+        var yearAnswer = /^\d{4}$/.test(correctTitle.trim());
+        if (yearAnswer) {
+            isCorrect = userAnswer.trim().replace(/\s*년$/, '') === correctTitle.trim();
+        } else
+        // Fuzzy matching logic
+        if (normalizedUser === normalizedCorrect) {
             isCorrect = true;
+        } else {
+            var correctTitleNoParens = correctTitle.replace(/\(.*?\)/g, '').replace(/\[.*?\]/g, '');
+            var normCorrectNoParens = normalizeTitle(correctTitleNoParens);
+            // If it matches exactly without parens, or if the correct answer contains the user's input (length >= 2)
+            if (normCorrectNoParens === normalizedUser ||
+                (normalizedUser.length >= 2 && normalizedCorrect.includes(normalizedUser))) {
+                isCorrect = true;
+            }
         }
     }
 
@@ -773,7 +787,9 @@ window.checkSubjectiveAnswer = function () {
     feedbackEl.style.display = 'block';
 
     if (isCorrect) {
-        feedbackEl.innerText = '✅ 정답입니다!';
+        // 줄임말·별명으로 맞힌 경우에는 정식 이름을 알려 준다
+        var shortForm = matchKind === 'initials' || matchKind === 'subsequence' || matchKind === 'alias' || matchKind === 'substring';
+        feedbackEl.innerText = shortForm ? '✅ 정답입니다! (정식 이름: ' + correctTitle + ')' : '✅ 정답입니다!';
         feedbackEl.style.color = 'var(--accent)';
         correctCount++;
     } else {
