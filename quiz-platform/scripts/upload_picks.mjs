@@ -55,7 +55,7 @@ for (const p of picks) {
     if (!c) { console.error('후보 없음:', JSON.stringify(p)); process.exit(1); }
     if (!OK_LICENSE.test(c.license || '')) { console.error('허용되지 않는 라이선스:', p.name, c.license); process.exit(1); }
     if (dry) { console.log('ok', p.name, c.license); continue; }
-    const raw = join(tmp, `${n}.raw`), jpg = join(tmp, `${n}.jpg`);
+    const raw = join(tmp, `${process.pid}-${n}.raw`), jpg = join(tmp, `${process.pid}-${n}.jpg`);
     writeFileSync(raw, await download(c));
     const conv = spawnSync('python', ['-I', '-c', 'import sys;from PIL import Image,ImageOps;im=ImageOps.exif_transpose(Image.open(sys.argv[1])).convert("RGB");im.thumbnail((900,900));im.save(sys.argv[2],"JPEG",quality=82,optimize=True)', raw, jpg]);
     if (conv.status !== 0 || !existsSync(jpg)) { console.error('JPEG 변환 실패:', p.name); process.exit(1); }

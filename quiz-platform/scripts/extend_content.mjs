@@ -27,8 +27,29 @@ const LOG = join(root, 'docs', 'private', 'extend-log.json');
 const args = process.argv.slice(2);
 const dry = args.includes('--dry');
 const rbArg = args.find((a) => a.startsWith('--rollback='));
+const rbSqlArg = args.find((a) => a.startsWith('--rollback-sql='));
 const setName = args.find((a) => !a.startsWith('--'));
-if (!rbArg && !setName) { console.error('사용: node scripts/extend_content.mjs <set> [--dry]  |  --rollback=<set>'); process.exit(1); }
+if (!rbArg && !rbSqlArg && !setName) { console.error('사용: node scripts/extend_content.mjs <set> [--dry]  |  --rollback=<set>  |  --rollback-sql=<set>'); process.exit(1); }
+
+// --rollback-sql=<set>: 되돌리는 SQL 을 출력만 한다(DB 접속 없음). 관리자 계정에는 quiz_questions·worldcup_items 삭제 정책이 없어
+// API 로는 지워지지 않으므로(0건 삭제), 실제 되돌림은 Supabase SQL 편집기(또는 MCP)에서 이 SQL 을 실행한다.
+if (rbSqlArg) {
+    const name = rbSqlArg.slice(15);
+    const log = (existsSync(LOG) ? JSON.parse(readFileSync(LOG, 'utf8')) : []).filter((e) => e.set === name && !e.rolledBack);
+    if (!log.length) { console.log('-- 되돌릴 기록이 없습니다.'); process.exit(0); }
+    const q = (v) => `'${String(v ?? '').replace(/'/g, "''")}'`;
+    for (const e of log) {
+        const table = e.kind === 'quiz' ? 'quiz_questions' : 'worldcup_items';
+        console.log(`-- ${e.title} (${e.ids.length}개)`);
+        console.log(`delete from ${table} where id in (${e.ids.map(q).join(',')});`);
+        if (e.prev) {
+            const sets = [`title = ${q(e.prev.title)}`, `description = ${q(e.prev.description)}`];
+            if (e.kind !== 'quiz' && e.prev.credits !== undefined) sets.push(`credits = ${e.prev.credits === null ? 'null' : q(JSON.stringify(e.prev.credits)) + '::jsonb'}`);
+            console.log(`update ${e.kind === 'quiz' ? 'quizzes' : 'worldcups'} set ${sets.join(', ')} where id = ${q(e.id)};`);
+        }
+    }
+    process.exit(0);
+}
 
 dotenv.config({ path: join(root, '.dev.vars'), quiet: true });
 const { SUPABASE_URL, SUPABASE_ANON_KEY, ADMIN_EMAIL, ADMIN_PASSWORD } = process.env;
@@ -49,8 +70,13 @@ if (rbArg) {
     for (const e of mine) {
         const table = e.kind === 'quiz' ? 'quiz_questions' : 'worldcup_items';
         for (let i = 0; i < e.ids.length; i += 100) {
-            const { error } = await sb.from(table).delete().in('id', e.ids.slice(i, i + 100));
+            const part = e.ids.slice(i, i + 100);
+            const { data: gone, error } = await sb.from(table).delete().in('id', part).select('id');
             if (error) { console.error('삭제 실패:', error.message); process.exit(1); }
+            if ((gone || []).length !== part.length) {
+                console.error(`삭제 실패: ${part.length}개 중 ${(gone || []).length}개만 지워졌습니다. 관리자 계정에는 삭제 정책이 없어 API 로는 지워지지 않습니다 → node scripts/extend_content.mjs --rollback-sql=${name} 로 SQL 을 만들어 Supabase 에서 실행하세요.`);
+                process.exit(1);
+            }
         }
         if (e.prev) {
             const { error: ue } = await sb.from(e.kind === 'quiz' ? 'quizzes' : 'worldcups').update(e.prev).eq('id', e.id);
@@ -104,7 +130,9 @@ function checkQuestions(rows) {
             })),
         };
         const res = validateQuizDraft(draft, { existingTitles: [], existingDescriptions: [] });
-        if (!res.ok) errors.push(...res.errors.map((e) => { const m = e.match(/^Q(\d+)/); const r = m && chunk[Number(m[1]) - 1]; return `[${i + 1}~] ${e}${r ? '  ⇒ ' + String(r.answer).slice(0, 30) : ''}`; }));
+        // 새 문제가 6개 미만인 보충(top-up)은 '문제 수 6~150' 규칙만 면제한다(이미 있는 퀴즈에 덧붙이는 것이므로). 문제 단위 검사는 그대로 적용된다.
+        const errs = rows.length < 6 ? (res.errors || []).filter((e) => !/^questions: 6~150/.test(e)) : (res.errors || []);
+        if (errs.length) errors.push(...errs.map((e) => { const m = e.match(/^Q(\d+)/); const r = m && chunk[Number(m[1]) - 1]; return `[${i + 1}~] ${e}${r ? '  ⇒ ' + String(r.answer).slice(0, 30) : ''}`; }));
     }
     return errors;
 }
@@ -137,8 +165,14 @@ for (const ext of EXTENSIONS) {
         const { data: existing } = await sb.from('quiz_questions').select('id,answer,question_text,video_id').eq('quiz_id', row.id);
         const { rows, skipped } = textRows(ext, existing || []);
         // 영상·이미지 문제(raw)는 같은 정답이 이미 있으면 건너뛴다. 텍스트 문제는 질문 문장으로 이미 걸렀다.
+        // dedupeBy: 'video' — 정답이 연도처럼 겹치는 퀴즈(발매 연도 맞추기)는 영상으로 중복을 본다
         const seenA = new Set((existing || []).map((r) => normalizeText(r.answer || '')));
-        const fresh = rows.filter((r) => !r.video_id || !seenA.has(normalizeText(r.answer)));
+        const seenV = new Set((existing || []).map((r) => r.video_id).filter(Boolean));
+        const fresh = rows.filter((r) => {
+            if (!r.video_id) return true;
+            if (ext.dedupeBy === 'video') { if (seenV.has(r.video_id)) return false; seenV.add(r.video_id); return true; }
+            return !seenA.has(normalizeText(r.answer));
+        });
         const errs = checkQuestions(fresh);
         const total = (existing || []).length + fresh.length;
         console.log(`${errs.length ? '❌' : '✅'} ${ext.title.slice(0, 50)}  기존 ${(existing || []).length} + 추가 ${fresh.length} (중복 건너뜀 ${skipped.length}) = ${total}`);
@@ -155,6 +189,7 @@ for (const ext of EXTENSIONS) {
         const patch = {};
         if (ext.newTitle) patch.title = ext.newTitle;
         if (ext.newDescription) patch.description = ext.newDescription;
+        else if (ext.descriptionFn) { const d2 = ext.descriptionFn(row.description, total); if (d2 && d2 !== row.description) patch.description = d2; }
         if (Object.keys(patch).length) {
             const { error: ue } = await sb.from('quizzes').update(patch).eq('id', row.id);
             if (ue) { console.error('  제목/설명 갱신 실패:', ue.message); failed = true; }
