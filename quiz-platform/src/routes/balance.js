@@ -3,7 +3,8 @@
 // 공개:
 //   GET  /api/balance-games?limit=&offset=      공개된 세트 목록
 //   GET  /api/balance-play?id=UUID_OR_SLUG      세트 + 문항(선택지)
-//   POST /api/balance-vote                      {question, session, choices:[id,...]} → 집계 {total, counts, mine}
+//   POST /api/balance-vote                      {question, session, choices:[id,...]} → 집계 {total, counts, mine}   (classic 세트)
+//   POST /api/balance-build                     {game, session, picks:{문항id: 선택지id}} → 결과 {results, builds, same, mine, top}   (budget 세트: 예산 조합)
 //   GET  /api/balance-summary?id=UUID&session=  이 세션이 투표한 문항들의 집계(끝 화면용)
 // 관리자(Authorization: Bearer <관리자 JWT>):
 //   GET  /api/admin/balance                     모든 세트(초안 포함)
@@ -13,7 +14,7 @@ import { createClient } from '@supabase/supabase-js';
 import { jsonResponse, errorResponse } from '../helpers/cors.js';
 import { parsePaging, withThumbUrl, childCount, stripKey, UUID_RE } from '../helpers/list.js';
 
-const LIST_SELECT = 'id, slug, title, description, thumbnail_url, has_thumbnail_data, play_count, created_at, published_at, balance_questions(count)';
+const LIST_SELECT = 'id, slug, title, description, kind, rules, thumbnail_url, has_thumbnail_data, play_count, created_at, published_at, balance_questions(count)';
 
 export async function handleBalanceGames(url, supabase) {
     const { from, to } = parsePaging(url);
@@ -29,7 +30,7 @@ export async function handleBalancePlay(url, supabase) {
     const id = url.searchParams.get('id');
     if (!id) return errorResponse('id is required', 400);
     let q = supabase.from('balance_games')
-        .select('id, slug, title, description, thumbnail_url, has_thumbnail_data, play_count, credits, created_at, status').eq('status', 'published');
+        .select('id, slug, title, description, kind, rules, thumbnail_url, has_thumbnail_data, play_count, credits, created_at, status').eq('status', 'published');
     q = UUID_RE.test(id) ? q.eq('id', id) : q.eq('slug', id);
     const { data: game, error } = await q.maybeSingle();
     if (error) return errorResponse(error.message);
@@ -54,7 +55,32 @@ export async function handleBalanceVote(request, supabase) {
     if (error) {
         const m = String(error.message || '');
         if (/not_found/.test(m)) return errorResponse('Not found', 404);
+        if (/invalid_use_build/.test(m)) return errorResponse('이 세트는 조합 전체를 한 번에 제출해야 합니다.', 400);
         if (/invalid_/.test(m)) return errorResponse('invalid vote', 400);
+        return errorResponse(m, 500);
+    }
+    const res = jsonResponse(data);
+    res.headers.set('Cache-Control', 'no-store');
+    return res;
+}
+
+// 예산 조합 제출: 모든 행에서 하나씩 고르고 합계가 예산 조건에 맞아야 한다(검증은 DB 함수가 한다).
+export async function handleBalanceBuild(request, supabase) {
+    let body;
+    try { body = await request.json(); } catch { return errorResponse('Invalid JSON', 400); }
+    const { game, session, picks } = body || {};
+    if (typeof game !== 'string' || !UUID_RE.test(game)) return errorResponse('game must be a uuid', 400);
+    if (typeof session !== 'string' || session.length < 8 || session.length > 64) return errorResponse('invalid session', 400);
+    const keys = picks && typeof picks === 'object' && !Array.isArray(picks) ? Object.keys(picks) : [];
+    if (keys.length < 1 || keys.length > 12 || !keys.every((k) => UUID_RE.test(k) && typeof picks[k] === 'string' && /^[a-z0-9]{1,8}$/.test(picks[k]))) {
+        return errorResponse('invalid picks', 400);
+    }
+    const { data, error } = await supabase.rpc('balance_cast_build', { p_game: game, p_session: session, p_picks: picks });
+    if (error) {
+        const m = String(error.message || '');
+        if (/not_found/.test(m)) return errorResponse('Not found', 404);
+        if (/invalid_budget/.test(m)) return errorResponse('예산 조건에 맞지 않는 조합입니다.', 400);
+        if (/invalid_/.test(m)) return errorResponse('invalid picks', 400);
         return errorResponse(m, 500);
     }
     const res = jsonResponse(data);
@@ -95,7 +121,7 @@ export async function handleBalanceAdmin(request, url, supabase, env, deps = {})
     const parts = url.pathname.split('/').filter(Boolean);   // ['api','admin','balance', id?, action?]
     if (parts.length === 3 && request.method === 'GET') {
         const { data, error } = await db.from('balance_games')
-            .select('id, slug, title, description, status, source, play_count, thumbnail_url, has_thumbnail_data, created_at, published_at, hidden_reason, balance_questions(position, prompt, pick_count, options)')
+            .select('id, slug, title, description, kind, rules, status, source, play_count, thumbnail_url, has_thumbnail_data, created_at, published_at, hidden_reason, balance_questions(position, prompt, pick_count, options)')
             .order('created_at', { ascending: false }).limit(200);
         if (error) return errorResponse(error.message, 500);
         return jsonResponse((data || []).map((r) => {

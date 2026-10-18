@@ -311,6 +311,7 @@
         if (started) return;
         started = true;
         if (typeof registerPlay === 'function') registerPlay('balance', game.id);
+        if (game.kind === 'budget' && window.BalanceBudget) { window.BalanceBudget.begin(); return; }   // 예산 조합 세트는 balance-budget.js 가 진행한다
         show('bal-intro', false);
         show('bal-stage', true);
         idx = 0;
@@ -338,7 +339,12 @@
                 if (!questions.length) { fail('아직 준비 중인 밸런스 게임이에요.'); return; }
                 $('bal-title').textContent = game.title;
                 say($('bal-desc'), (game.description || '').replace(/\[[A-Z_]+:[^\]]*\]/g, ' ').trim());
-                $('bal-qcount').textContent = questions.length + '개 질문';
+                if (game.kind === 'budget' && window.BalanceBudget) {
+                    window.BalanceBudget.init(game, data.questions || []);
+                    $('bal-qcount').textContent = '예산 조합 · ' + window.BalanceBudget.summary();
+                } else {
+                    $('bal-qcount').textContent = questions.length + '개 질문';
+                }
                 renderCredits(game.credits);
                 if (game.play_count >= 10) { $('bal-plays').textContent = '▶ ' + game.play_count.toLocaleString() + '회'; $('bal-plays').hidden = false; }
                 if (typeof updateSEOMeta === 'function') updateSEOMeta(game.title, game.description, game.thumbnail_url);

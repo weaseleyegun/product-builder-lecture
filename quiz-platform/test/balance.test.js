@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { validateBalanceDraft } from '../src/quality/balance.js';
-import { handleBalanceGames, handleBalancePlay, handleBalanceVote, handleBalanceSummary, handleBalanceAdmin } from '../src/routes/balance.js';
+import { validateBalanceDraft, budgetCombos } from '../src/quality/balance.js';
+import { handleBalanceGames, handleBalancePlay, handleBalanceVote, handleBalanceBuild, handleBalanceSummary, handleBalanceAdmin } from '../src/routes/balance.js';
 import { handlePlayStart } from '../src/routes/play.js';
 import { handleThumbnail } from '../src/routes/thumb.js';
 import { makeFake, req } from './helpers.js';
@@ -216,4 +216,112 @@ test('publishing a game without questions is refused', async () => {
     const res = await handleBalanceAdmin(adminReq('POST'), U(`/api/admin/balance/${ID}/publish`), f.client, env, { makeClient: () => f.client });
     assert.strictEqual(res.status, 409);
     assert(!f.updates.length);
+});
+
+// ── 예산 조합(budget) ────────────────────────────────────
+const ROW_IDS = ['a', 'b', 'c'];
+const bRow = (name, extra = {}) => ({ prompt: name, options: [50, 70, 90].map((cost, i) => ({ id: ROW_IDS[i], label: `${name} ${cost}`, cost })), ...extra });
+const budgetDraft = () => ({
+    kind: 'budget',
+    title: '이상형 스펙 배분 — 총 210점으로 키·외모·재력',
+    description: '키와 외모와 재력을 모두 최고로 만들 수는 없어요. 정해진 210점 안에서 칸마다 하나씩 골라 나만의 이상형을 완성해 보세요. 확정하면 다른 사람들은 어떻게 나눴는지 비율과 가장 많이 고른 조합이 바로 나옵니다.',
+    rules: { budget: 210, mode: 'exact', unit: '점', tiers: [50, 70, 90] },
+    questions: [bRow('키 (신장)'), bRow('외모'), bRow('재력')],
+    credits: [],
+});
+
+test('good budget draft passes (text cards need no credits)', () => {
+    const r = validateBalanceDraft(budgetDraft());
+    assert.deepStrictEqual(r.errors, []);
+});
+
+test('budgetCombos counts exact and max combinations', () => {
+    assert.strictEqual(budgetCombos([[50, 70, 90], [50, 70, 90], [50, 70, 90]], { budget: 210, mode: 'exact' }), 7);
+    assert.strictEqual(budgetCombos([[10, 20, 30, 40], [10, 20, 30, 40], [10, 20, 30, 40], [10, 20, 30, 40]], { budget: 100, mode: 'exact' }), 44);
+    assert.strictEqual(budgetCombos([[10, 20, 40], [10, 20, 40]], { budget: 20, mode: 'max' }), 1);   // (10,10)
+    assert.strictEqual(budgetCombos([[10, 20, 40], [10, 20, 40]], { budget: 30, mode: 'max' }), 3);   // (10,10) (10,20) (20,10)
+});
+
+test('budget draft with an impossible budget is rejected (parity trap: 4 odd rows cannot make an odd total)', () => {
+    const d = budgetDraft();
+    d.questions.push(bRow('성격'));
+    assert(errs(d).some((e) => e.includes('조합이 하나도 없음')));
+    const ok = budgetDraft(); ok.rules.mode = 'max';
+    assert.deepStrictEqual(errs(ok), []);
+});
+
+test('budget rules, tiers and cells are validated', () => {
+    const noRules = budgetDraft(); delete noRules.rules;
+    assert(errs(noRules).some((e) => e.startsWith('rules')));
+    const badMode = budgetDraft(); badMode.rules.mode = 'whatever';
+    assert(errs(badMode).some((e) => e.includes('rules.mode')));
+    const unsorted = budgetDraft(); unsorted.rules.tiers = [70, 50, 90];
+    assert(errs(unsorted).some((e) => e.includes('rules.tiers')));
+    const wrongCost = budgetDraft(); wrongCost.questions[0].options[0].cost = 55;
+    assert(errs(wrongCost).some((e) => e.includes('cost')));
+    const dupTier = budgetDraft(); dupTier.questions[0].options[1].cost = 50;
+    assert(errs(dupTier).some((e) => e.includes('같은 가격대')));
+    const missing = budgetDraft(); missing.questions[1].options.pop();
+    assert(errs(missing).some((e) => e.includes('가격대')));
+    const pick2 = budgetDraft(); pick2.questions[0].pickCount = 2;
+    assert(errs(pick2).some((e) => e.includes('pickCount')));
+    const tooFew = budgetDraft(); tooFew.questions = tooFew.questions.slice(0, 1);
+    assert(errs(tooFew).some((e) => e.startsWith('questions')));
+});
+
+test('budget images are optional but need credits and an allowed host when present', () => {
+    const d = budgetDraft(); d.questions[0].options[0].image_url = IMG;
+    assert(errs(d).some((e) => e.startsWith('credits')));
+    d.credits = [{ label: '사진', creator: '홍길동', license: 'CC BY 2.0', page: 'https://commons.wikimedia.org/wiki/File:A.jpg' }];
+    assert.deepStrictEqual(errs(d), []);
+    d.questions[0].options[0].image_url = 'https://evil.example.com/x.jpg';
+    assert(errs(d).some((e) => e.includes('image_url')));
+});
+
+test('unknown kind is rejected', () => {
+    const d = goodDraft(); d.kind = 'weird';
+    assert(errs(d).some((e) => e.startsWith('kind')));
+    const c = goodDraft(); c.kind = 'classic';
+    assert.deepStrictEqual(errs(c), []);
+});
+
+const picks = { [QID]: 'a', '33333333-3333-3333-3333-333333333333': 'b', '44444444-4444-4444-4444-444444444444': 'c' };
+test('build passes exact rpc args and returns the result uncached', async () => {
+    let got;
+    const result = { results: [], builds: 5, same: 2, mine: '1:a,2:b,3:c', top: [] };
+    const f = makeFake({ rpc: { balance_cast_build: (a) => { got = a; return result; } } });
+    const res = await handleBalanceBuild(req('POST', { game: ID, session: 'abcdefgh12345678', picks }), f.client);
+    assert.strictEqual(res.status, 200);
+    assert.deepStrictEqual(await res.json(), result);
+    assert.deepStrictEqual(got, { p_game: ID, p_session: 'abcdefgh12345678', p_picks: picks });
+    assert.strictEqual(res.headers.get('Cache-Control'), 'no-store');
+});
+
+test('build rejects bad input with 400 and never calls rpc', async () => {
+    const ok = { game: ID, session: 'abcdefgh12345678', picks };
+    const bad = [
+        { ...ok, game: 'nope' }, { ...ok, session: 'short' }, { ...ok, picks: {} }, { ...ok, picks: [] }, { ...ok, picks: 'a' },
+        { ...ok, picks: { 'not-a-uuid': 'a' } }, { ...ok, picks: { [QID]: 'A B' } }, { ...ok, picks: { [QID]: 1 } }, {},
+    ];
+    for (const b of bad) {
+        const f = makeFake();
+        const res = await handleBalanceBuild(req('POST', b), f.client);
+        assert.strictEqual(res.status, 400, JSON.stringify(b));
+        assert(!f.log.some((l) => l.startsWith('rpc:')));
+    }
+});
+
+test('build maps database errors (budget mismatch is 400 with a readable message)', async () => {
+    const call = async (message) => handleBalanceBuild(req('POST', { game: ID, session: 'abcdefgh12345678', picks }), { rpc: () => Promise.resolve({ data: null, error: { message } }) });
+    assert.strictEqual((await call('not_found')).status, 404);
+    const budget = await call('invalid_budget');
+    assert.strictEqual(budget.status, 400);
+    assert.match((await budget.json()).error, /예산/);
+    assert.strictEqual((await call('invalid_choices')).status, 400);
+});
+
+test('single votes on a budget game are refused with a clear 400', async () => {
+    const res = await handleBalanceVote(req('POST', { question: QID, session: 'abcdefgh12345678', choices: ['a'] }), { rpc: () => Promise.resolve({ data: null, error: { message: 'invalid_use_build' } }) });
+    assert.strictEqual(res.status, 400);
+    assert.match((await res.json()).error, /조합/);
 });

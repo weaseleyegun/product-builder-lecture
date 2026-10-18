@@ -29,7 +29,7 @@ export function cardHtml(kind, item) {
     const thumb = isHttps(item.thumbnail_url) ? `url('${escapeAttr(item.thumbnail_url)}') center/cover no-repeat, ` : '';
     const title = String(item.title || '').trim();
     const desc = cleanDescription(item.description, 110);
-    const count = kind === 'balance' && item.question_count ? `${item.question_count}개 질문` : '';
+    const count = kind === 'balance' && item.question_count ? (item.kind === 'budget' ? `예산 조합 · ${item.question_count}칸` : `${item.question_count}개 질문`) : '';
     return `<div class="card ${kind}-card"><div class="card-image" style="background: ${thumb}${GRAD[kind]};"><span class="card-type">${TYPE[kind]}</span></div>` +
         `<div class="card-content"><h3 class="card-title"><a href="${href}" style="color: inherit; text-decoration: none;">${escapeAttr(title)}</a></h3>` +
         (desc ? `<p>${escapeAttr(desc)}</p>` : '') +

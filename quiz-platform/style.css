@@ -620,6 +620,94 @@ body .round-btn.challenge-pick::after { content: '친구와 같은 길이'; posi
 .bal-row.major .p { color: var(--accent); }
 .bal-more { margin-top: 1.4rem; display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: center; }
 
+/* ── 예산 조합 (kind = budget): 행 × 가격대 격자, 합계가 예산에 맞아야 확정 ── */
+.bud-rule { text-align: center; font-size: clamp(1.1rem, 3.2vw, 1.5rem); font-weight: 800; line-height: 1.4; letter-spacing: -0.3px; margin: 0.2rem 0 1rem; word-break: keep-all; }
+.bud-meter { position: sticky; top: 0.5rem; z-index: 20; background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 16px; padding: 0.75rem 1rem 0.8rem; margin-bottom: 1rem; box-shadow: var(--shadow); }
+.bud-meter-top { display: flex; justify-content: space-between; align-items: baseline; gap: 0.6rem; font-weight: 800; font-size: 0.9rem; color: var(--text-muted); }
+.bud-meter-top b { color: var(--text-color); font-size: 1.15rem; }
+.bud-meter-top small { font-size: 0.8em; color: var(--text-muted); font-weight: 700; }
+.bud-bar { height: 10px; border-radius: 999px; background: rgba(255, 255, 255, 0.1); margin: 0.5rem 0 0.45rem; overflow: hidden; }
+.bud-bar i { display: block; height: 100%; width: 0; border-radius: 999px; background: var(--grad); transition: width 0.3s var(--transition); }
+.bud-msg { margin: 0; font-size: 0.9rem; font-weight: 800; color: var(--text-muted); min-height: 1.3rem; word-break: keep-all; }
+.bud-meter.ok { border-color: #34d399; }
+.bud-meter.ok .bud-bar i { background: #34d399; }
+.bud-meter.ok .bud-msg { color: #34d399; }
+.bud-meter.over { border-color: #f87171; }
+.bud-meter.over .bud-bar i { background: #f87171; }
+.bud-meter.over .bud-msg { color: #f87171; }
+.bud-meter.warn .bud-msg { color: #fbbf24; }
+
+.bud-grid { display: grid; grid-template-columns: 4.6rem repeat(var(--cols, 3), minmax(0, 1fr)); gap: 0.5rem; align-items: stretch; max-width: 860px; margin: 0 auto; }
+.bud-head { display: grid; place-items: center; padding: 0.45rem 0.2rem; border-radius: 12px; background: var(--tag-bg); font-weight: 900; font-size: 1rem; text-align: center; }
+.bud-rowname { display: grid; place-items: center; padding: 0.3rem; border-radius: 12px; background: var(--tag-bg); font-weight: 900; font-size: 0.95rem; text-align: center; line-height: 1.25; word-break: keep-all; }
+.bud-cell { position: relative; display: flex; flex-direction: column; padding: 0; text-align: center; color: var(--text-color); background: var(--card-bg); border: 3px solid var(--border-color); border-radius: 14px; overflow: hidden; cursor: pointer; transition: transform var(--transition), border-color var(--transition), box-shadow var(--transition), opacity var(--transition); }
+.bud-cell:hover:not(:disabled) { transform: translateY(-2px); border-color: var(--card-hover-border); box-shadow: var(--hover-shadow); }
+.bud-cell:disabled { cursor: default; }
+.bud-cell.selected { border-color: #fbbf24; box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.4), var(--hover-shadow); }
+.bud-img { position: relative; width: 100%; aspect-ratio: 1 / 1; background: linear-gradient(135deg, #2a1f55, #4527a0); overflow: hidden; }
+.bud-img img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.bud-cell.selected .bud-img::after { content: ''; position: absolute; inset: 0; background: rgba(251, 191, 36, 0.2); z-index: 1; }
+.bud-label { padding: 0.45rem 0.3rem 0.55rem; font-weight: 800; font-size: 0.9rem; line-height: 1.3; word-break: keep-all; }
+.bud-cell.text .bud-img { display: grid; place-items: center; padding: 0.4rem; }
+.bud-cell.text .bud-img .t { position: relative; z-index: 0; font-weight: 900; font-size: 1.05rem; line-height: 1.3; word-break: keep-all; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.4); }
+.bud-cell.text .bud-label { display: none; }
+.bud-check { position: absolute; top: 0.35rem; right: 0.35rem; z-index: 3; width: 1.9rem; height: 1.9rem; border-radius: 50%; background: #fbbf24; color: #1b1405; display: none; place-items: center; font-weight: 900; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45); }
+.bud-cell.selected .bud-check { display: grid; }
+.bud-actions { display: flex; flex-direction: column; align-items: center; gap: 0.6rem; margin: 1.2rem 0 0.5rem; }
+.bud-actions button { padding: 0.85rem 2.4rem; border-radius: 999px; font-size: 1.05rem; font-weight: 800; }
+.bud-actions button:disabled { opacity: 0.4; cursor: not-allowed; filter: none; transform: none; }
+
+.bud-result { position: absolute; inset: 0; display: none; flex-direction: column; justify-content: flex-end; background: linear-gradient(to top, rgba(8, 8, 14, 0.92) 0%, rgba(8, 8, 14, 0.5) 60%, rgba(8, 8, 14, 0.08) 100%); padding: 0.5rem; text-align: left; z-index: 2; }
+.bud-pct { font-size: clamp(1.2rem, 4vw, 1.9rem); font-weight: 900; line-height: 1; letter-spacing: -1px; }
+.bud-pct small { font-size: 0.55em; font-weight: 800; margin-left: 1px; }
+.bud-meter-mini { height: 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.18); margin-top: 0.35rem; overflow: hidden; }
+.bud-meter-mini i { display: block; height: 100%; width: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.55); transition: width 0.9s var(--transition); }
+.bud-badges { position: absolute; top: 0.35rem; left: 0.35rem; z-index: 3; display: none; flex-wrap: wrap; gap: 0.25rem; }
+.bud-badge { font-size: 0.7rem; font-weight: 800; border-radius: 999px; padding: 0.1rem 0.5rem; background: rgba(0, 0, 0, 0.7); color: #fff; }
+.bud-badge.mine { background: #fbbf24; color: #1b1405; }
+.bud-badge.top { background: #a78bfa; color: #0f0f16; }
+.bud-grid.revealed .bud-result, .bud-grid.revealed .bud-badges { display: flex; }
+.bud-grid.revealed .bud-check { display: none; }
+.bud-grid.revealed .bud-cell:hover { transform: none; box-shadow: none; border-color: var(--border-color); }
+.bud-grid.revealed .bud-cell.selected:hover { border-color: #fbbf24; box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.4); }
+.bud-grid.revealed .bud-cell:not(.selected) { opacity: 0.88; }
+.bud-grid.revealed .bud-cell.selected .bud-img::after { display: none; }
+.bud-cell.is-top .bud-meter-mini i { background: #a78bfa; }
+.bud-cell.selected .bud-meter-mini i { background: #fbbf24; }
+
+#bud-result { margin-top: 1.2rem; text-align: center; }
+.bud-mine { max-width: 520px; margin: 0.4rem auto 0.9rem; display: grid; gap: 0.4rem; text-align: left; }
+.bud-mine-row { display: grid; grid-template-columns: 5.5rem 1fr auto; gap: 0.6rem; align-items: center; padding: 0.55rem 0.8rem; border-radius: 12px; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--border-color); }
+.bud-mine-row .r { color: var(--text-muted); font-weight: 800; font-size: 0.85rem; }
+.bud-mine-row .v { font-weight: 800; word-break: keep-all; }
+.bud-mine-row .c { color: #fbbf24; font-weight: 900; font-size: 0.9rem; white-space: nowrap; }
+.bud-mine-sum { text-align: center; font-weight: 900; color: var(--accent); margin-top: 0.3rem; }
+.bud-h3 { font-size: 1.05rem; font-weight: 800; margin: 1.1rem 0 0.6rem; }
+.bud-top { list-style: none; padding: 0; margin: 0 auto 1.4rem; max-width: 640px; display: grid; gap: 0.5rem; text-align: left; }
+.bud-top li { display: grid; grid-template-columns: 1.8rem 1fr; gap: 0.2rem 0.6rem; align-items: start; padding: 0.7rem 0.8rem; border-radius: 14px; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--border-color); }
+.bud-top li.is-mine { border-color: #fbbf24; }
+.bud-top .rank { grid-row: 1 / span 2; width: 1.8rem; height: 1.8rem; border-radius: 50%; display: grid; place-items: center; background: var(--grad); color: #fff; font-weight: 900; font-size: 0.9rem; }
+.bud-top .chips { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.bud-top .chip { background: var(--tag-bg); border-radius: 999px; padding: 0.15rem 0.6rem; font-size: 0.82rem; font-weight: 800; word-break: keep-all; }
+.bud-top .chip em { font-style: normal; color: var(--text-muted); font-weight: 700; margin-right: 0.3rem; }
+.bud-top .n { grid-column: 2; color: var(--text-muted); font-size: 0.82rem; font-weight: 800; }
+
+@media (max-width: 720px) {
+    .bud-grid { grid-template-columns: 3.1rem repeat(var(--cols, 3), minmax(0, 1fr)); gap: 0.3rem; }
+    .bud-head { font-size: 0.72rem; padding: 0.35rem 0.1rem; border-radius: 9px; }
+    .bud-rowname { font-size: 0.72rem; padding: 0.15rem; border-radius: 9px; letter-spacing: -0.4px; }
+    .bud-cell { border-radius: 10px; border-width: 2px; }
+    .bud-label { font-size: 0.66rem; padding: 0.3rem 0.15rem 0.4rem; letter-spacing: -0.4px; }
+    .bud-cell.text .bud-img .t { font-size: 0.78rem; }
+    .bud-check { width: 1.4rem; height: 1.4rem; font-size: 0.85rem; top: 0.2rem; right: 0.2rem; }
+    .bud-pct { font-size: 1rem; }
+    .bud-meter-mini { height: 4px; margin-top: 0.2rem; }
+    .bud-result { padding: 0.3rem; }
+    .bud-badges { top: 0.2rem; left: 0.2rem; }
+    .bud-badge { font-size: 0.56rem; padding: 0.05rem 0.3rem; }
+    .bud-mine-row { grid-template-columns: 4.2rem 1fr auto; }
+}
+
 @media (max-width: 720px) {
     .bal-panel { padding: 1.6rem 1rem; }
     .bal-options { gap: 0.6rem; }

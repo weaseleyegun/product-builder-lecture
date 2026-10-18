@@ -21,7 +21,7 @@
     <title>밸런스 게임 | Quiz-Rank.com</title>
     <meta name="description" content="둘 중 하나를 고르고, 다른 사람들은 무엇을 골랐는지 비율로 확인해 보세요. Quiz-Rank.com에서 무료로 플레이할 수 있습니다.">
     <link rel="preconnect" href="https://quiz-platform-worker.rlaehrjs03.workers.dev" crossorigin>
-    <link rel="stylesheet" href="style.css?v=20261018b">
+    <link rel="stylesheet" href="style.css?v=20261018c">
     <meta name="google-adsense-account" content="ca-pub-7525260897274073">
     <!-- Favicon (Browser Tab Icon) -->
     <link rel="icon"
@@ -79,6 +79,42 @@
                         </div>
                     </section>
 
+                    <!-- 예산 조합 (kind = budget) -->
+                    <section id="bud-stage" hidden>
+                        <div class="bud-rule" id="bud-rule"></div>
+                        <div class="bud-meter" id="bud-meter" aria-live="polite">
+                            <div class="bud-meter-top"><span>사용한 예산</span><b><span id="bud-used">0</span> <small>/ <span id="bud-budget"></span></small></b></div>
+                            <div class="bud-bar"><i id="bud-bar-fill"></i></div>
+                            <p id="bud-msg" class="bud-msg"></p>
+                        </div>
+                        <div id="bud-grid" class="bud-grid"></div>
+                        <div class="bud-actions">
+                            <button id="bud-confirm" class="btn-primary" disabled>이 조합으로 확정</button>
+                            <button id="bud-reset" class="btn-secondary">처음부터 다시 고르기</button>
+                            <div id="bud-note" class="bal-note"></div>
+                        </div>
+                        <div id="bud-result" class="bal-panel" hidden>
+                            <span class="bal-kicker">⚖️ 내 조합</span>
+                            <div id="bud-mine" class="bud-mine"></div>
+                            <p id="bud-same" class="bal-sub"></p>
+                            <div id="bud-top-wrap" hidden>
+                                <h3 class="bud-h3">가장 많이 선택된 조합 TOP 3</h3>
+                                <ol id="bud-top" class="bud-top"></ol>
+                            </div>
+                            <div class="share-row">
+                                <button id="bud-share" class="btn-primary">📤 친구에게 공유</button>
+                                <button id="bud-copy" class="btn-secondary">🔗 링크 복사</button>
+                                <button id="bud-tweet" class="btn-secondary">𝕏 공유</button>
+                            </div>
+                            <p id="bud-share-feedback" class="bal-note" aria-live="polite"></p>
+                            <div class="bal-more">
+                                <button id="bud-again" class="btn-secondary">🔄 다시 하기</button>
+                                <button class="btn-secondary" onclick="location.href='balance-list.html'">다른 밸런스 게임</button>
+                                <button class="btn-secondary" onclick="location.href='index.html'">🏠 홈으로</button>
+                            </div>
+                        </div>
+                    </section>
+
                     <!-- 끝 -->
                     <section id="bal-final" class="bal-panel" hidden>
                         <span class="bal-kicker">⚖️ 결과</span>
@@ -123,7 +159,8 @@
     </footer>
 
     <script src="js/utils/share.js?v=20261017s"></script>
-    <script src="js/balance.js?v=20261018b1"></script>
+    <script src="js/balance-budget.js?v=20261018c1"></script>
+    <script src="js/balance.js?v=20261018c1"></script>
 </body>
 
 </html>

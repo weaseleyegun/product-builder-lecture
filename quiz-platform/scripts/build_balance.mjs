@@ -15,8 +15,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { SETS as DUEL_SETS } from '../content/balance_sets.mjs';
 import { BOARD_SETS } from '../content/balance_boards.mjs';
-const SETS = [...DUEL_SETS, ...BOARD_SETS];
-import { validateBalanceDraft } from '../src/quality/balance.js';
+import { BUDGET_SETS } from '../content/balance_budgets.mjs';
+const SETS = [...DUEL_SETS, ...BOARD_SETS, ...BUDGET_SETS];
+import { validateBalanceDraft, budgetCombos } from '../src/quality/balance.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 dotenv.config({ path: join(root, '.dev.vars'), quiet: true });
@@ -91,12 +92,25 @@ body{margin:0;background:#1c1c1c;color:#eee;font:14px 'Malgun Gothic',sans-serif
 .q{padding:8px 10px;border-bottom:3px solid #444}.q>b{font-size:17px;color:#9cf}.r{display:flex;gap:8px;margin-top:6px}
 figure{margin:0;width:150px}.im{width:150px;height:150px;background:#000}.im img{width:150px;height:150px;object-fit:cover}figcaption{font-size:13px;font-weight:bold;margin-top:2px}
 </style><h3 style="margin:8px 10px">${esc(set.title)}</h3>` +
-        set.questions.map((q, i) => `<div class="q"><b>Q${i + 1}. ${esc(q.prompt)}${q.pickCount > 1 ? ` (${q.pickCount}개 선택)` : ''}</b><div class="r">${q.options.map((op) => `<figure><div class="im"><img src="${pathToFileURL(files.get(keyOf(op.src))).href}"></div><figcaption>${esc(op.label)}</figcaption></figure>`).join('')}</div></div>`).join('');
+        set.questions.map((q, i) => `<div class="q"><b>${set.kind === 'budget' ? '행' : 'Q'}${i + 1}. ${esc(q.prompt)}${q.pickCount > 1 ? ` (${q.pickCount}개 선택)` : ''}</b><div class="r">${q.options.map((op) => `<figure><div class="im">${op.src ? `<img src="${pathToFileURL(files.get(keyOf(op.src))).href}">` : `<span style="display:grid;place-items:center;height:150px;font-weight:900;font-size:18px;background:#2a1f55;text-align:center;padding:6px">${esc(op.label)}</span>`}</div><figcaption>${esc(op.label)}${op.cost != null ? ` · ${op.cost}${esc(set.rules.unit)}` : ''}</figcaption></figure>`).join('')}</div></div>`).join('');
 }
 
 // 목록 카드용 썸네일: 첫 질문의 두 사진을 나란히 + VS + 제목
+function textThumbHtml(set) {
+    const short = set.title.replace(/ — .*/, '');
+    const cells = set.questions.map((q) => `<span>${esc(q.prompt.replace(/ \(.*\)$/, ''))}</span>`).join('');
+    return `<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;width:600px;height:400px;overflow:hidden;background:linear-gradient(135deg,#2a1f55,#7c3aed 60%,#db2777);font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-serif;color:#fff}
+.k{position:absolute;top:34px;left:0;right:0;text-align:center;font-size:22px;color:#fde68a;font-weight:800}
+.t{position:absolute;top:84px;left:30px;right:30px;text-align:center;font-size:46px;font-weight:900;line-height:1.25;text-shadow:0 3px 12px rgba(0,0,0,.4)}
+.c{position:absolute;bottom:46px;left:30px;right:30px;display:flex;justify-content:center;gap:10px;flex-wrap:wrap}
+.c span{background:rgba(255,255,255,.18);border:2px solid rgba(255,255,255,.4);border-radius:999px;padding:6px 18px;font-size:24px;font-weight:800}
+.n{position:absolute;bottom:14px;left:0;right:0;text-align:center;font-size:20px;font-weight:800;color:#fde68a}
+</style></head><body><div class="k">⚖️ 밸런스 게임 · 예산 조합</div><div class="t">${esc(short)}</div><div class="c">${cells}</div><div class="n">${esc(String(set.rules.budget))}${esc(set.rules.unit)} ${set.rules.mode === 'max' ? '이하' : '전부 소진'}</div></body></html>`;
+}
+
 function boardThumbHtml(set, files) {
-    const opts = set.questions[0].options.slice(0, 9);
+    const opts = (set.kind === 'budget' ? set.questions.flatMap((q) => q.options) : set.questions[0].options).filter((o) => o.src).slice(0, 9);
     const short = set.title.replace(/ — .*/, '');
     return `<!doctype html><html><head><meta charset="utf-8"><style>
 html,body{margin:0;width:600px;height:400px;overflow:hidden;background:#111;font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-serif}
@@ -106,11 +120,12 @@ html,body{margin:0;width:600px;height:400px;overflow:hidden;background:#111;font
 .k{font-size:20px;color:#fbbf24;font-weight:800;margin-bottom:4px}.t{font-size:40px;font-weight:800;line-height:1.2;text-shadow:0 3px 12px rgba(0,0,0,.5)}
 </style></head><body>
 <div class="g">${opts.map((o) => `<div style="background-image:url('${pathToFileURL(files.get(keyOf(o.src))).href}')"></div>`).join('')}</div>
-<div class="bar"><div class="k">⚖️ 밸런스 게임 · 바둑판</div><div class="t">${esc(short)}</div></div>
+<div class="bar"><div class="k">${set.kind === 'budget' ? '⚖️ 밸런스 게임 · 예산 조합' : '⚖️ 밸런스 게임 · 바둑판'}</div><div class="t">${esc(short)}</div></div>
 </body></html>`;
 }
 
 function thumbHtml(set, files) {
+    if (set.kind === 'budget') return set.questions.flatMap((q) => q.options).filter((o) => o.src).length >= 4 ? boardThumbHtml(set, files) : textThumbHtml(set);
     if (set.questions[0].options.length >= 4) return boardThumbHtml(set, files);
     const [a, b] = set.questions[0].options;
     const short = set.title.replace(/ — .*/, '');
@@ -135,7 +150,7 @@ html,body{margin:0;width:600px;height:400px;overflow:hidden;background:#111;font
 const allFiles = new Map();
 for (const set of sets) {
     console.log(`\n■ ${set.title}`);
-    const srcs = [...new Map(set.questions.flatMap((q) => q.options).map((op) => [keyOf(op.src), op.src])).values()];
+    const srcs = [...new Map(set.questions.flatMap((q) => q.options).filter((op) => op.src).map((op) => [keyOf(op.src), op.src])).values()];
     for (const src of srcs) allFiles.set(keyOf(src), await localImage(src));
     console.log(`  사진 ${srcs.length}장 준비`);
 
@@ -143,16 +158,22 @@ for (const set of sets) {
     const host = new URL(process.env.SUPABASE_URL).origin;
     const credits = srcs.map((src) => {
         const c = candidate(src);
-        const label = set.questions.flatMap((q) => q.options).find((op) => keyOf(op.src) === keyOf(src)).label;
+        const label = set.questions.flatMap((q) => q.options).find((op) => op.src && keyOf(op.src) === keyOf(src)).label;
         return { label, creator: (c.creator || '').replace(/\s+/g, ' ').trim().slice(0, 80) || '작성자 미상', license: c.license, source: c.source, page: c.page };
     });
     const draftFor = (urlOf) => ({
+        ...(set.kind === 'budget' ? { kind: 'budget', rules: set.rules } : {}),
         title: set.title,
         description: set.description,
-        questions: set.questions.map((q) => ({ prompt: q.prompt, pickCount: q.pickCount || 1, options: q.options.map((op) => ({ id: op.id, label: op.label, image_url: urlOf(op) })) })),
+        questions: set.questions.map((q) => ({
+            prompt: q.prompt,
+            pickCount: q.pickCount || 1,
+            options: q.options.map((op) => ({ id: op.id, label: op.label, ...(op.cost != null ? { cost: op.cost } : {}), ...(op.src ? { image_url: urlOf(op) } : {}) })),
+        })),
         credits,
     });
     const check = validateBalanceDraft(draftFor((op) => (isUp(op.src) ? uploaded(op.src.up).image_url : `${host}/storage/v1/object/public/ugc-images/preview/${keyOf(op.src)}.jpg`)), { existingTitles: [], existingDescriptions: [] });
+    if (set.kind === 'budget') console.log(`  예산 ${set.rules.budget}${set.rules.unit} (${set.rules.mode}) · 조건을 만족하는 조합 ${budgetCombos(set.questions.map((q) => q.options.map((o) => o.cost)), set.rules)}가지`);
     console.log(check.ok ? '  ✅ 검증 통과' : '  ❌ 검증 실패');
     check.errors.forEach((e) => console.log('     - ' + e));
     check.warnings.forEach((e) => console.log('     ! ' + e));
@@ -197,7 +218,7 @@ for (const set of sets) {
     const final = validateBalanceDraft(draft, { existingTitles: [], existingDescriptions: [] });
     if (!final.ok) { console.error('  ❌ 최종 검증 실패', final.errors); process.exit(1); }
 
-    const { data: game, error: ge } = await sb.from('balance_games').insert({ slug: set.slug, title: set.title, description: set.description, status: 'draft', source: 'curated', credits }).select('id');
+    const { data: game, error: ge } = await sb.from('balance_games').insert({ slug: set.slug, title: set.title, description: set.description, status: 'draft', source: 'curated', credits, kind: set.kind || 'classic', rules: set.kind === 'budget' ? set.rules : null }).select('id');
     if (ge) { console.error('  ❌ 세트 저장 실패:', ge.message); process.exit(1); }
     const gid = game[0].id;
     const rows = draft.questions.map((q, i) => ({ game_id: gid, position: i + 1, prompt: q.prompt, pick_count: q.pickCount, options: q.options }));

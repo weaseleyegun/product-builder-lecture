@@ -221,7 +221,7 @@ document.addEventListener('DOMContentLoaded', function () {
         function questionHtml(q, i) {
             const opts = (q.options || []).map(function (o) {
                 const img = String(o.image_url || '').indexOf('https://') === 0 ? '<img src="' + escHtml(o.image_url) + '" alt="" loading="lazy">' : '';
-                return '<span class="bal-admin-opt">' + img + '<em>' + escHtml(o.label) + '</em></span>';
+                return '<span class="bal-admin-opt">' + img + '<em>' + escHtml(o.label) + (o.cost != null ? ' · ' + escHtml(String(o.cost)) : '') + '</em></span>';
             }).join('');
             return '<div class="bal-admin-q"><div class="bal-admin-prompt">Q' + (i + 1) + '. ' + escHtml(q.prompt) + (q.pick_count > 1 ? ' <small>(' + q.pick_count + '개 선택)</small>' : '') + '</div><div class="bal-admin-opts">' + opts + '</div></div>';
         }
@@ -246,7 +246,7 @@ document.addEventListener('DOMContentLoaded', function () {
                         ? '<a class="admin-btn ghost" href="balance-play.html?id=' + encodeURIComponent(g.slug || g.id) + '" target="_blank" rel="noopener">보기</a><button class="admin-btn danger" data-act="hide" data-id="' + escHtml(g.id) + '">숨김</button>'
                         : '<button class="admin-btn" data-act="publish" data-id="' + escHtml(g.id) + '">공개</button>');
                     return '<div class="draft-card">' +
-                        '<div class="dc-meta"><span class="bal-status ' + escHtml(g.status) + '">' + escHtml(STATUS[g.status] || g.status) + '</span> · 문항 ' + g.question_count + '개 · ' + (plays ? '▶ ' + plays.toLocaleString() + '회 · ' : '') + escHtml((g.created_at || '').slice(0, 16).replace('T', ' ')) + '</div>' +
+                        '<div class="dc-meta"><span class="bal-status ' + escHtml(g.status) + '">' + escHtml(STATUS[g.status] || g.status) + '</span> · ' + (g.kind === 'budget' ? '예산 조합 ' + escHtml(String((g.rules || {}).budget)) + escHtml(String((g.rules || {}).unit || '')) + ' (' + escHtml(String((g.rules || {}).mode === 'max' ? '이하' : '정확히')) + ') · 행 ' : '문항 ') + g.question_count + '개 · ' + (plays ? '▶ ' + plays.toLocaleString() + '회 · ' : '') + escHtml((g.created_at || '').slice(0, 16).replace('T', ' ')) + '</div>' +
                         '<div class="dc-title">' + escHtml(g.title) + '</div>' +
                         '<div class="dc-desc">' + escHtml((g.description || '').slice(0, 300)) + '</div>' +
                         '<details class="bal-admin-details"><summary>문항·사진 ' + g.question_count + '개 보기</summary>' + (g.questions || []).map(questionHtml).join('') + '</details>' +

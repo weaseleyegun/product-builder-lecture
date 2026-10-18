@@ -277,7 +277,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 <div class="card-content">
                     <h3>${esc(item.title)}</h3>
                     ${cardDesc(item.description)}
-                    <div class="card-stats"><span>${item.question_count || 0}개 질문</span><span>${playsLabel(item.play_count)}</span></div>
+                    <div class="card-stats"><span>${item.kind === 'budget' ? '예산 조합 · ' + (item.question_count || 0) + '칸' : (item.question_count || 0) + '개 질문'}</span><span>${playsLabel(item.play_count)}</span></div>
                 </div>
             `;
             card.onclick = function () { location.href = playUrl; };

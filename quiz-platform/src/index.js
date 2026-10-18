@@ -11,7 +11,7 @@ import { handlePlayStart } from './routes/play.js';
 import { handleThumbnail } from './routes/thumb.js';
 import { handleDrafts } from './routes/drafts.js';
 import { handleDailyPick } from './routes/daily.js';
-import { handleBalanceGames, handleBalancePlay, handleBalanceVote, handleBalanceSummary, handleBalanceAdmin } from './routes/balance.js';
+import { handleBalanceGames, handleBalancePlay, handleBalanceVote, handleBalanceBuild, handleBalanceSummary, handleBalanceAdmin } from './routes/balance.js';
 
 export default {
     async fetch(request, env, ctx) {
@@ -72,6 +72,9 @@ export default {
         }
         if (path === '/api/balance-vote' && method === 'POST') {
             return handleBalanceVote(request, supabase);
+        }
+        if (path === '/api/balance-build' && method === 'POST') {
+            return handleBalanceBuild(request, supabase);
         }
         if (path === '/api/balance-summary' && method === 'GET') {
             return handleBalanceSummary(url, supabase);
