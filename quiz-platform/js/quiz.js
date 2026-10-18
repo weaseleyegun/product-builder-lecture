@@ -507,11 +507,21 @@ function loadQuestion(index) {
         optionsContainer.style.display = 'block';
 
         var inputHtml = '<div style="display: flex; gap: 1rem; max-width: 500px; margin: 0 auto; flex-direction: column;">';
-        inputHtml += '<input type="text" id="subjective-input" placeholder="' + (question.isYear ? '발매 연도(예: 2015)를 입력해 주세요' : '정답을 입력해 주세요 (줄임말도 인정돼요)') + '" style="padding: 1rem; font-size: 1.2rem; border-radius: 12px; border: 2px solid var(--border-color); background: var(--card-bg); color: var(--text-color); outline: none;" onkeydown="if(event.key===\\\'Enter\\\') checkSubjectiveAnswer()">';
+        inputHtml += '<input type="text" id="subjective-input" placeholder="' + (question.isYear ? '발매 연도(예: 2015)를 입력해 주세요' : '정답을 입력해 주세요 (줄임말·한글 발음도 인정돼요)') + '" style="padding: 1rem; font-size: 1.2rem; border-radius: 12px; border: 2px solid var(--border-color); background: var(--card-bg); color: var(--text-color); outline: none;" autocomplete="off" autocapitalize="off" spellcheck="false">';
         inputHtml += '<button id="submit-subjective" class="btn-primary large" onclick="checkSubjectiveAnswer()">정답 제출</button>';
         inputHtml += '<p id="subjective-feedback" style="display: none; font-size: 1.2rem; font-weight: 800; margin-top: 1rem;"></p>';
         inputHtml += '</div>';
         optionsContainer.innerHTML = inputHtml;
+
+        // 엔터로 제출한다. 한글 입력 중 엔터(조합 확정, isComposing / keyCode 229)는 제출로 보지 않는다.
+        var typedInput = document.getElementById('subjective-input');
+        typedInput.addEventListener('keydown', function (e) {
+            if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+            e.preventDefault();
+            window.checkSubjectiveAnswer();
+        });
+        ensurePhoneticDict();
+        if (!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)) typedInput.focus();   // 키보드로 바로 입력(터치 기기는 키보드가 영상을 가리지 않게 자동 포커스하지 않는다)
     }
 
     // Load or cue YouTube video (텍스트 문제는 재생할 미디어가 없다)
@@ -727,6 +737,16 @@ function handleAnswer(btnElement, isCorrect) {
     showAnswerResult(isCorrect);
 }
 
+// 영어 제목을 한글 발음으로 쓴 입력("링딩동")을 판정하는 데 쓰는 발음 사전(34KB). 주관식 문제가 나올 때 한 번만 불러온다.
+function ensurePhoneticDict() {
+    if (window.AnswerMatchPhon || document.getElementById('phon-dict')) return;
+    var sc = document.createElement('script');
+    sc.id = 'phon-dict';
+    sc.async = true;
+    sc.src = 'js/data/phon-en.js?v=20261018b';
+    document.head.appendChild(sc);
+}
+
 // Handle Subjective Answer check
 window.checkSubjectiveAnswer = function () {
     var inputEl = document.getElementById('subjective-input');
@@ -750,7 +770,7 @@ window.checkSubjectiveAnswer = function () {
     var matchKind = null;   // exact | substring | initials | subsequence | alias | number
 
     if (window.AnswerMatch) {
-        // 줄임말(나히아=나의 히어로 아카데미아)·별명·숫자 단위까지 한곳(js/utils/answer-match.js)에서 판정한다
+        // 줄임말(나히아=나의 히어로 아카데미아)·별명·한글 발음(링딩동=Ring Ding Dong)·숫자 단위까지 한곳(js/utils/answer-match.js)에서 판정한다
         // 같은 퀴즈의 다른 정답을 입력했다면 줄임말·부분 일치로 봐주지 않도록, 문제 풀 전체의 정답을 함께 넘긴다
         var answerPool = allQuizQuestions.map(function (qq) {
             var co = (qq.options || []).find(function (o) { return o.isCorrect; });
@@ -788,7 +808,7 @@ window.checkSubjectiveAnswer = function () {
 
     if (isCorrect) {
         // 줄임말·별명으로 맞힌 경우에는 정식 이름을 알려 준다
-        var shortForm = matchKind === 'initials' || matchKind === 'subsequence' || matchKind === 'alias' || matchKind === 'substring';
+        var shortForm = matchKind === 'initials' || matchKind === 'subsequence' || matchKind === 'alias' || matchKind === 'substring' || matchKind === 'phonetic';
         feedbackEl.innerText = shortForm ? '✅ 정답입니다! (정식 이름: ' + correctTitle + ')' : '✅ 정답입니다!';
         feedbackEl.style.color = 'var(--accent)';
         correctCount++;
