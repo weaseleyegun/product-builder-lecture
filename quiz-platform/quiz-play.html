@@ -293,7 +293,7 @@
                         <div
                             style="flex: 1; min-width: 300px; padding: 1rem; display: flex; flex-direction: column; justify-content: center; align-items: center;">
                             <p style="color: var(--text-muted); margin-bottom: 2rem; text-align: center;">모든 친구들이 접속할
-                                때까지 기다려 주세요.<br>가장 먼저 정답을 맞춘 사람이 스코어를 획득합니다!</p>
+                                때까지 기다려 주세요.<br>가장 먼저 정답을 맞춘 사람이 스코어를 획득합니다!<br><small>게임이 시작되면 방이 닫혀 늦게 온 사람은 들어올 수 없어요.</small></p>
                             <button id="btn-start-multi" class="btn-primary large" style="width: 100%; display: none;"
                                 onclick="startMultiplayerGame()">🚀 모두 들어왔습니다! 게임 시작</button>
                             <p id="wait-host-msg" style="color: var(--accent); font-weight: bold; display: none;">방장이
@@ -374,12 +374,12 @@
     <script src="https://www.youtube.com/iframe_api"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="js/utils/theme.js"></script>
-    <script src="js/multiplayer.js?v=20261019a"></script>
+    <script src="js/multiplayer.js?v=20261019b"></script>
     <script src="js/utils/reveal.js?v=20261017e"></script>
     <script src="js/utils/streak.js?v=20261017s"></script>
     <script src="js/utils/share.js?v=20261017s"></script>
     <script src="js/utils/answer-match.js?v=20261018c"></script>
-    <script src="js/quiz.js?v=20261018c"></script>
+    <script src="js/quiz.js?v=20261019a"></script>
     <script>
         function setInputMode(mode) {
             if (typeof currentMode !== 'undefined') {

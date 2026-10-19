@@ -563,6 +563,12 @@ function onPlayerError(event) {
     var errorCode = event.data;
     console.warn('⚠️ YouTube 외부 재생 차단 또는 삭제됨 (코드: ' + errorCode + '). 스킵 처리합니다.');
 
+    // 멀티플레이: 혼자 문제 목록에서 문제를 지우면 다른 사람과 번호가 어긋난다 → 방에 알리고 방장이 판단해 모두 같이 건너뛴다
+    if (typeof isMultiplayerActive === 'function' && isMultiplayerActive() && typeof multiplayerReportVideoError === 'function') {
+        multiplayerReportVideoError(currentQuestionIndex);
+        return;
+    }
+
     // 사용자 화면에 에러를 띄우지 않고, 몰래 현재 문제를 배열에서 삭제한 뒤 다음 문제를 즉시 불러옵니다.
     activeQuizData.splice(currentQuestionIndex, 1);
 

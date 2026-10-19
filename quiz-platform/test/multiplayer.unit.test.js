@@ -272,7 +272,7 @@ test('startMultiplayerGame: 방장만 START_GAME 을 보내고, 문제 목록과
     await host.settle();
     const sent = host.server.broadcasts('START_GAME');
     assert.equal(sent.length, 1);
-    assert.deepEqual(sent[0].payload, { questions: QS, mode: 'text' });
+    assert.deepEqual(sent[0].payload, { questions: QS, mode: 'text', players: [host.get('myUser.id')] }, '시작 순간의 참가자 명단도 함께 보낸다');
 });
 
 test('START_GAME 수신: 문제·풀이 방식을 받고 대기실을 닫고 첫 문제를 연다', async () => {
@@ -508,4 +508,48 @@ test('계약: quiz.js 가 multiplayer.js 에 기대는 전역 함수·변수를 
         assert.equal(page.get(`typeof ${name}`), 'function', name);
     }
     for (const name of ['multiplayerEnabled', 'isHost']) assert.notEqual(page.get(`typeof ${name}`), 'undefined', name);
+});
+
+// ── 닫힌 방 / 건너뛰기 보조 동작 ───────────────────────────────────────────────────────────
+test('방장은 자기 방을 닫힌 방으로 보고 나가지 않는다(leaveClosedRoom 은 손님 전용)', async () => {
+    const page = await unitPage();
+    await hostRoom(page);
+    page.run('leaveClosedRoom()');
+    assert.equal(page.get('isHost'), true);
+    assert.equal(page.get('isMultiplayerActive()'), true);
+    assert.deepEqual(page.alerts, []);
+});
+
+test('startMultiplayerGame 은 한 번만 동작하고, 시작 뒤 presence 에 started·참가자 명단을 싣는다', async () => {
+    const server = new FakeRealtime();
+    const page = await unitPage({ server });
+    await hostRoom(page);
+    page.sandbox.activeQuizData = JSON.parse(JSON.stringify(QS));
+    page.run('startMultiplayerGame(); startMultiplayerGame();');
+    await page.settle();
+    assert.equal(server.broadcasts('START_GAME').length, 1);
+    const me = Object.values(page.channels[0].presenceState()).map((a) => a[0])[0];
+    assert.equal(me.started, true);
+    assert.deepEqual(me.participants, [page.get('myUser.id')]);
+    assert.equal(page.get('myPresence().started'), true);
+});
+
+test('게임이 시작되기 전의 presence 에는 started 가 없다', async () => {
+    const page = await unitPage();
+    await hostRoom(page);
+    assert.equal(page.get('myPresence().started'), undefined);
+    assert.equal(page.get('myPresence().isHost'), true);
+});
+
+test('multiplayerReportVideoError: 게임 시작 전이거나 없는 문제면 아무것도 보내지 않는다', async () => {
+    const server = new FakeRealtime();
+    const page = await unitPage({ server });
+    await hostRoom(page);
+    assert.equal(page.get('multiplayerReportVideoError(0)'), false, '시작 전');
+    page.sandbox.activeQuizData = JSON.parse(JSON.stringify(QS));
+    page.run('startMultiplayerGame()');
+    await page.settle();
+    assert.equal(page.get('multiplayerReportVideoError(5)'), false, '없는 문제');
+    assert.equal(page.get('multiplayerReportVideoError(0)'), true);
+    assert.equal(server.broadcasts('VIDEO_ERROR').length, 1);
 });

@@ -8,6 +8,12 @@ var isHost = false;
 var players = {};
 var multiplayerEnabled = false;
 var answersThisRound = new Set();
+// 대기실은 게임 시작 전 준비 단계에서만 쓴다. 시작하는 순간 방은 닫히고, 그때 대기실에 있던 사람만 '참가자'가 된다.
+var gameStarted = false;      // 이 브라우저가 게임이 시작됐다는 것을 안다(방장은 시작을 누른 때, 손님은 START_GAME 을 받은 때)
+var participants = null;      // 시작 순간의 참가자 id 집합(대기실 단계에서는 null). 인원수·응답 집계·점수는 이 사람들만 대상으로 한다
+var skippedIds = new Set();   // 방장이 이미 건너뛰라고 알린 문제(중복 신고 방지)
+var roomClosedHandled = false;
+var notifiedClosed = new Set();
 
 // 닉네임은 다른 사람 화면에도 그대로 나가므로 길이를 제한하고 제어 문자를 뺀다(화면에 넣을 때는 항상 textContent 로)
 var NICK_MAX = 20;
@@ -100,6 +106,7 @@ window.createMultiplayerRoom = async function (count) {
     // 서버에 접속하지 못했으면 대기실로 넘어가지 않는다(안내는 initSupabase 가 이미 했다) — 라운드 선택 화면에서 다시 시도할 수 있다
     if (!(await initSupabase())) { roomCode = ''; isHost = false; return; }
     isHost = true;
+    resetRoomState();
     roomCode = Math.floor(1000 + Math.random() * 9000).toString();
 
     // Hide standard round UI and show Lobby
@@ -131,6 +138,7 @@ window.manualJoinRoom = async function () {
 window.joinMultiplayerRoom = async function () {
     if (!(await initSupabase())) { roomCode = ''; isHost = false; return; }
     isHost = false;
+    resetRoomState();
 
     document.getElementById('round-select').style.display = 'none';
     document.getElementById('multiplayer-lobby').style.display = 'block';
@@ -139,6 +147,78 @@ window.joinMultiplayerRoom = async function () {
 
     setupRoomChannel();
 };
+
+function resetRoomState() {
+    gameStarted = false;
+    participants = null;
+    roomClosedHandled = false;
+    skippedIds = new Set();
+    notifiedClosed = new Set();
+}
+
+// 내 presence(다른 사람에게 보이는 내 상태). 방장은 시작 뒤 started/participants 를 함께 실어 늦게 온 사람이 닫힌 방임을 알 수 있게 한다.
+// track() 은 상태를 통째로 바꾸므로, 점수를 갱신할 때도 항상 이 함수로 만든 값을 쓴다.
+function myPresence() {
+    var st = { nickname: myUser.nickname, score: myUser.score, isHost: isHost };
+    if (isHost && gameStarted && participants) { st.started = true; st.participants = Array.from(participants); }
+    return st;
+}
+
+// 시작 뒤에 들어온(또는 시작 순간 대기실에 없던) 사람의 화면: 대기실에서 나와 처음 화면으로 돌아간다. 방 인원에는 들어가지 않는다.
+function leaveClosedRoom() {
+    if (roomClosedHandled || isHost) return;
+    roomClosedHandled = true;
+    var ch = roomChannel;
+    roomChannel = null;
+    try {
+        if (ch) {
+            if (supabaseClient && typeof supabaseClient.removeChannel === 'function') supabaseClient.removeChannel(ch);
+            else if (typeof ch.unsubscribe === 'function') ch.unsubscribe();
+        }
+    } catch (e) { /* 이미 끊긴 연결 */ }
+    roomCode = '';
+    players = {};
+    participants = null;
+    gameStarted = false;
+    document.getElementById('multiplayer-lobby').style.display = 'none';
+    document.getElementById('wait-host-msg').style.display = 'none';
+    document.getElementById('round-select').style.display = '';
+    setGameMode('single');
+    var qId = typeof quizId !== 'undefined' ? quizId : new URLSearchParams(window.location.search).get('id');
+    window.history.replaceState({}, '', window.location.pathname + '?id=' + qId);
+    alert('이미 게임이 시작된 방이라 들어갈 수 없습니다. 방장에게 새 방을 만들어 달라고 부탁해 보세요.');
+}
+
+// 방장: 시작 뒤에 들어온 사람에게 방이 닫혔다고 알린다(손님 쪽 확인이 먼저 동작하지만, 이중으로 막는다)
+function closeDoorToLateComers() {
+    if (!isHost || !gameStarted || !participants || !roomChannel) return;
+    for (var id in players) {
+        if (participants.has(id) || notifiedClosed.has(id)) continue;
+        notifiedClosed.add(id);
+        roomChannel.send({ type: 'broadcast', event: 'ROOM_CLOSED', payload: { userId: id } });
+    }
+}
+
+// 건너뛰기: 모든 참가자가 같은 문제 목록을 유지해야 번호가 어긋나지 않는다
+function applySkipQuestion(p) {
+    if (!p || typeof activeQuizData === 'undefined') return;
+    var q = activeQuizData[p.index];
+    if (!q || q.id !== p.id) return;                  // 이미 지나갔거나 다른 문제
+    activeQuizData.splice(p.index, 1);
+    var nextBtn = document.getElementById('next-btn');
+    if (nextBtn) nextBtn.style.display = 'none';
+    var lDiv = document.querySelector('.youtube-link-reveal');
+    if (lDiv && lDiv.parentNode) lDiv.parentNode.removeChild(lDiv);
+    if (activeQuizData.length === 0) {
+        document.getElementById('question-title').innerText = '모든 비디오가 재생 불가능합니다.';
+        return;
+    }
+    if (typeof currentQuestionIndex !== 'undefined') currentQuestionIndex = p.index;
+    if (typeof loadQuestion === 'function') {
+        if (p.index < activeQuizData.length) loadQuestion(p.index);
+        else if (typeof showResult === 'function') showResult();
+    }
+}
 
 function setupRoomChannel() {
     roomChannel = supabaseClient.channel('room:' + roomCode, {
@@ -150,22 +230,39 @@ function setupRoomChannel() {
 
     roomChannel
         .on('presence', { event: 'sync' }, () => {
+            if (!roomChannel) return;
             const newState = roomChannel.presenceState();
             players = {};
             for (const id in newState) {
                 players[id] = newState[id][0]; // get the first connection state
             }
+            if (!isHost && !gameStarted) {
+                // 방장이 이미 시작을 눌렀고 참가자 명단에 내가 없으면 늦게 온 사람이다
+                var hostState = null;
+                for (const id in players) if (players[id] && players[id].isHost && players[id].started) hostState = players[id];
+                if (hostState && !(Array.isArray(hostState.participants) && hostState.participants.indexOf(myUser.id) >= 0)) { leaveClosedRoom(); return; }
+            }
+            closeDoorToLateComers();
             updatePlayerList();
         })
         .on('broadcast', { event: 'START_GAME' }, payload => {
             // Host sent start signal with questions data
-            activeQuizData = payload.payload.questions;
-            if (payload.payload.mode && typeof currentMode !== 'undefined') {
-                currentMode = payload.payload.mode;
+            var info = payload.payload || {};
+            if (Array.isArray(info.players)) {
+                if (info.players.indexOf(myUser.id) < 0) { leaveClosedRoom(); return; }   // 시작 순간 대기실에 없던 사람
+                participants = new Set(info.players);
+            }
+            gameStarted = true;
+            activeQuizData = info.questions;
+            if (info.mode && typeof currentMode !== 'undefined') {
+                currentMode = info.mode;
             }
             document.getElementById('multiplayer-lobby').style.display = 'none';
             document.getElementById('quiz-wrapper').style.display = 'block';
             if (typeof loadQuestion === 'function') loadQuestion(0); // fixes empty array index start
+        })
+        .on('broadcast', { event: 'ROOM_CLOSED' }, payload => {
+            if (payload.payload && payload.payload.userId === myUser.id && !gameStarted) leaveClosedRoom();
         })
         .on('broadcast', { event: 'NEXT_QUESTION' }, payload => {
             var idx = payload.payload.index;
@@ -189,13 +286,24 @@ function setupRoomChannel() {
             let p = payload.payload;
             handleOpponentAnswer(p.userId, p.isCorrect, p.score);
         })
+        .on('broadcast', { event: 'VIDEO_ERROR' }, payload => {
+            // 누군가의 영상이 재생되지 않는다 → 방장이 판단해 모두 같은 문제를 건너뛴다(한 명만 목록을 바꾸면 번호가 어긋난다)
+            if (!isHost || !gameStarted) return;
+            var p = payload.payload || {};
+            if (participants && !participants.has(p.userId)) return;
+            var q = typeof activeQuizData !== 'undefined' ? activeQuizData[currentQuestionIndex] : null;
+            if (!q || q.id !== p.id || p.index !== currentQuestionIndex) return;   // 이미 지난 문제에 대한 늦은 신고
+            if (roundWinnerDetected || answersThisRound.size > 0) return;           // 누군가 이미 답했으면 건너뛰지 않는다
+            if (skippedIds.has(q.id)) return;
+            skippedIds.add(q.id);
+            roomChannel.send({ type: 'broadcast', event: 'SKIP_QUESTION', payload: { index: p.index, id: p.id } });
+        })
+        .on('broadcast', { event: 'SKIP_QUESTION' }, payload => {
+            if (gameStarted) applySkipQuestion(payload.payload);
+        })
         .subscribe(async (status) => {
-            if (status === 'SUBSCRIBED') {
-                await roomChannel.track({
-                    nickname: myUser.nickname,
-                    score: myUser.score,
-                    isHost: isHost
-                });
+            if (status === 'SUBSCRIBED' && roomChannel) {
+                await roomChannel.track(myPresence());
             }
         });
 }
@@ -250,16 +358,32 @@ window.copyLobbyLink = function () {
 };
 
 window.startMultiplayerGame = function () {
-    if (!isHost || !roomChannel) return;
+    if (!isHost || !roomChannel || gameStarted) return;
+    // 이 순간부터 방은 닫힌다: 지금 대기실에 있는 사람만 참가자이고, 늦게 온 사람은 들어올 수 없다.
+    gameStarted = true;
+    var ids = Object.keys(players);
+    if (ids.indexOf(myUser.id) < 0) ids.push(myUser.id);
+    participants = new Set(ids);
+    roomChannel.track(myPresence());       // started + participants 를 presence 에 실어 늦게 온 사람이 확인할 수 있게 한다
     // Host already fetched 'activeQuizData' via selectRound -> fetchQuizData -> startQuiz -> hijacked
     roomChannel.send({
         type: 'broadcast',
         event: 'START_GAME',
         payload: {
             questions: activeQuizData,
-            mode: typeof currentMode !== 'undefined' ? currentMode : 'multiple'
+            mode: typeof currentMode !== 'undefined' ? currentMode : 'multiple',
+            players: ids
         }
     });
+};
+
+// quiz.js 의 영상 재생 오류를 방에 알린다(멀티에서는 혼자 문제를 지우지 않는다). 알렸으면 true.
+window.multiplayerReportVideoError = function (index) {
+    if (!multiplayerEnabled || !roomChannel || !gameStarted) return false;
+    var q = typeof activeQuizData !== 'undefined' ? activeQuizData[index] : null;
+    if (!q) return false;
+    roomChannel.send({ type: 'broadcast', event: 'VIDEO_ERROR', payload: { index: index, id: q.id, userId: myUser.id } });
+    return true;
 };
 
 var roundWinnerDetected = false;
@@ -271,7 +395,7 @@ window.multiplayerSendAnswer = function (isCorrect) {
     if (isCorrect && !roundWinnerDetected) {
         myUser.score += 10;
         // Update presence score
-        roomChannel.track({ nickname: myUser.nickname, score: myUser.score, isHost: isHost });
+        roomChannel.track(myPresence());
     }
 
     answersThisRound.add(myUser.id);
@@ -291,6 +415,7 @@ window.multiplayerSendAnswer = function (isCorrect) {
 };
 
 function handleOpponentAnswer(userId, isCorrect, score) {
+    if (participants && !participants.has(userId)) return;   // 시작 뒤에 들어온 사람의 신호는 무시한다
     if (players[userId]) {
         players[userId].score = score;
         updatePlayerList();
@@ -337,12 +462,19 @@ window.resetMultiplayerRound = function () {
     if (typeof checkAllReadyForNext === 'function') checkAllReadyForNext();
 };
 
+// 응답을 기다릴 인원: 게임이 시작된 뒤에는 참가자 중 아직 접속해 있는 사람만(늦게 온 대기자는 세지 않는다)
+function activePlayerCount() {
+    var ids = Object.keys(players);
+    if (participants) ids = ids.filter(function (id) { return participants.has(id); });
+    return ids.length;
+}
+
 window.checkAllReadyForNext = function () {
     if (!isHost || !multiplayerEnabled) return;
     var nextBtn = document.getElementById('next-btn');
     if (!nextBtn) return;
 
-    var totalPlayers = Object.keys(players).length || 1;
+    var totalPlayers = activePlayerCount() || 1;
 
     if (answersThisRound.size >= totalPlayers || roundWinnerDetected) {
         nextBtn.classList.remove('disabled');
