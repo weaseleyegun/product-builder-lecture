@@ -8,6 +8,17 @@ var isHost = false;
 var players = {};
 var multiplayerEnabled = false;
 var answersThisRound = new Set();
+
+// 닉네임은 다른 사람 화면에도 그대로 나가므로 길이를 제한하고 제어 문자를 뺀다(화면에 넣을 때는 항상 textContent 로)
+var NICK_MAX = 20;
+function cleanNick(v) {
+    var s = String(v == null ? '' : v), out = '';
+    for (var i = 0; i < s.length; i++) {
+        var c = s.charCodeAt(i);
+        out += (c < 32 || c === 127) ? ' ' : s.charAt(i);   // 제어 문자는 공백으로
+    }
+    return out.split(/\s+/).join(' ').trim().slice(0, NICK_MAX);
+}
 // Pre-fill nickname if available
 document.addEventListener('DOMContentLoaded', () => {
     var nickInput = document.getElementById('multi-nickname');
@@ -75,7 +86,7 @@ async function initSupabase() {
         // Uses global supabase from CDN
         supabaseClient = supabase.createClient(config.SUPABASE_URL, config.SUPABASE_ANON_KEY);
         myUser.id = 'usr_' + Math.random().toString(36).substr(2, 9);
-        myUser.nickname = document.getElementById('multi-nickname').value.trim() || myUser.nickname;
+        myUser.nickname = cleanNick(document.getElementById('multi-nickname').value) || myUser.nickname;
         return true;
     } catch (e) {
         console.error("Failed to init supabase", e);
@@ -86,7 +97,8 @@ async function initSupabase() {
 
 // Host creates room by selecting round length (hijacks selectRound in quiz.js)
 window.createMultiplayerRoom = async function (count) {
-    await initSupabase();
+    // 서버에 접속하지 못했으면 대기실로 넘어가지 않는다(안내는 initSupabase 가 이미 했다) — 라운드 선택 화면에서 다시 시도할 수 있다
+    if (!(await initSupabase())) { roomCode = ''; isHost = false; return; }
     isHost = true;
     roomCode = Math.floor(1000 + Math.random() * 9000).toString();
 
@@ -117,7 +129,7 @@ window.manualJoinRoom = async function () {
 };
 
 window.joinMultiplayerRoom = async function () {
-    await initSupabase();
+    if (!(await initSupabase())) { roomCode = ''; isHost = false; return; }
     isHost = false;
 
     document.getElementById('round-select').style.display = 'none';
@@ -194,15 +206,37 @@ function updatePlayerList() {
     let count = 0;
     for (const id in players) {
         count++;
+        const p = players[id] || {};
         const li = document.createElement('li');
         li.style.padding = '0.5rem 0';
         li.style.borderBottom = '1px solid rgba(255,255,255,0.1)';
-        li.innerHTML = `
-            <span style="font-size:1.2rem; margin-right:0.5rem;">${players[id].isHost ? '👑' : '👤'}</span> 
-            <span style="font-weight:600;">${players[id].nickname}</span> 
-            ${id === myUser.id ? '<span style="color:var(--text-muted); font-size:0.8rem;">(나)</span>' : ''}
-            <span style="float:right; color:var(--accent); font-weight:800;">${players[id].score}점</span>
-        `;
+
+        const icon = document.createElement('span');
+        icon.style.fontSize = '1.2rem';
+        icon.style.marginRight = '0.5rem';
+        icon.textContent = p.isHost ? '👑' : '👤';
+        li.appendChild(icon);
+
+        const name = document.createElement('span');
+        name.style.fontWeight = '600';
+        name.textContent = cleanNick(p.nickname) || '이름 없음';   // 다른 사람이 보낸 값이므로 글자로만 넣는다
+        li.appendChild(name);
+
+        if (id === myUser.id) {
+            const me = document.createElement('span');
+            me.style.color = 'var(--text-muted)';
+            me.style.fontSize = '0.8rem';
+            me.textContent = ' (나)';
+            li.appendChild(me);
+        }
+
+        const pts = document.createElement('span');
+        pts.style.float = 'right';
+        pts.style.color = 'var(--accent)';
+        pts.style.fontWeight = '800';
+        pts.textContent = (Math.max(0, Math.floor(Number(p.score)) || 0)) + '점';
+        li.appendChild(pts);
+
         list.appendChild(li);
     }
     document.getElementById('player-count').innerText = count;
@@ -216,7 +250,7 @@ window.copyLobbyLink = function () {
 };
 
 window.startMultiplayerGame = function () {
-    if (!isHost) return;
+    if (!isHost || !roomChannel) return;
     // Host already fetched 'activeQuizData' via selectRound -> fetchQuizData -> startQuiz -> hijacked
     roomChannel.send({
         type: 'broadcast',
@@ -232,7 +266,7 @@ var roundWinnerDetected = false;
 
 // Integrate with quiz.js: Send answer result over socket
 window.multiplayerSendAnswer = function (isCorrect) {
-    if (!multiplayerEnabled) return true;
+    if (!multiplayerEnabled || !roomChannel) return true;   // 방에 들어가지 못했으면 혼자 푸는 것처럼 진행한다
 
     if (isCorrect && !roundWinnerDetected) {
         myUser.score += 10;
@@ -269,7 +303,7 @@ function handleOpponentAnswer(userId, isCorrect, score) {
         roundWinnerDetected = true;
 
         // Show winner floating UI
-        const name = players[userId] ? players[userId].nickname : '누군가';
+        const name = players[userId] ? (cleanNick(players[userId].nickname) || '누군가') : '누군가';
         const modal = document.createElement('div');
         modal.innerText = `가장 먼저 맞혔습니다: ${name}!`;
         modal.style = "position:absolute; top:20px; left:50%; transform:translateX(-50%); background:var(--accent); color:#fff; padding:10px 20px; border-radius:20px; font-weight:bold; z-index:999; box-shadow:0 10px 20px rgba(0,0,0,0.5);";
@@ -282,10 +316,14 @@ function handleOpponentAnswer(userId, isCorrect, score) {
             showAnswerResult(null); // Force show answer in quiz.js
         }
     }
+
+    // 승자가 정해졌으면 방장의 '다음 문제' 버튼을 연다. (위의 첫 점검은 승자 표시를 하기 전이라, 여기서 한 번 더 계산하지 않으면
+    // 정답자가 나와도 나머지가 모두 응답할 때까지 버튼이 잠긴 채 남는다)
+    if (typeof checkAllReadyForNext === 'function') checkAllReadyForNext();
 }
 
 window.multiplayerSendNext = function (nextIndex) {
-    if (!multiplayerEnabled) return;
+    if (!multiplayerEnabled || !roomChannel) return;
     roomChannel.send({
         type: 'broadcast',
         event: 'NEXT_QUESTION',
