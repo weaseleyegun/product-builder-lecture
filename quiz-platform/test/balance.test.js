@@ -325,3 +325,45 @@ test('single votes on a budget game are refused with a clear 400', async () => {
     assert.strictEqual(res.status, 400);
     assert.match((await res.json()).error, /조합/);
 });
+
+// ── 글자 카드(사진 없는 클래식 세트) ───────────────────────────────────────────────────
+const textQuestion = (i) => ({ prompt: `끝장 질문 ${i}: 평생 하나만 포기해야 한다면?`, options: [{ id: 'a', label: `치킨 ${i}` }, { id: 'b', label: `라면 ${i}` }] });
+const textDraft = () => ({
+    title: '끝장 밸런스 — 평생 하나만 포기해야 한다면?',
+    description: '평생 치킨을 끊을지 라면을 끊을지, 샤워를 포기할지 양치를 포기할지 같은 아주 곤란한 선택만 모았습니다. 고르고 나면 다른 사람들은 어느 쪽을 골랐는지 비율로 바로 확인할 수 있어요.',
+    questions: Array.from({ length: 6 }, (_, i) => textQuestion(i + 1)),
+    credits: [],
+});
+
+test('classic text-card set (no photos, no credits) passes with only a warning', () => {
+    const r = validateBalanceDraft(textDraft(), {});
+    assert.deepStrictEqual(r.errors, []);
+    assert(r.warnings.some((w) => w.includes('글자 카드')));
+});
+
+test('a question may not mix photo cards and text cards', () => {
+    const d = textDraft();
+    d.questions[0].options[0].image_url = IMG;
+    d.credits = [{ label: '치킨', creator: '홍길동', license: 'CC BY 2.0', page: 'https://commons.wikimedia.org/wiki/File:Chicken.jpg' }];
+    assert(errs(d).some((e) => e.includes('모두 사진이 있거나 모두 없어야')));
+    d.questions[0].options[1].image_url = IMG;
+    assert.deepStrictEqual(errs(d), [], 'both photo → ok');
+});
+
+test('photos in a text-card set still need credits and an allowed host', () => {
+    const d = textDraft();
+    d.questions[0].options.forEach((o) => { o.image_url = IMG; });
+    assert(errs(d).some((e) => e.startsWith('credits')));
+    const bad = textDraft();
+    bad.questions[0].options.forEach((o) => { o.image_url = 'https://evil.example.com/x.jpg'; });
+    assert(errs(bad).some((e) => e.includes('image_url')));
+});
+
+test('text-card labels are still length-limited and checked for blocked words', () => {
+    const long = textDraft(); long.questions[0].options[0].label = '가'.repeat(31);
+    assert(errs(long).some((e) => e.includes('label')));
+    const blocked = textDraft(); blocked.questions[0].options[0].label = '극단적 선택';
+    assert(errs(blocked).some((e) => e.includes('blocked')));
+    const blockedTitle = textDraft(); blockedTitle.title = '극단 밸런스 — 평생 하나만 포기해야 한다면?';
+    assert(errs(blockedTitle).some((e) => e.includes('blocked')), '제목에 쓰면 안 되는 단어');
+});

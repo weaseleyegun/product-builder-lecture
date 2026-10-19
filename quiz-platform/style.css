@@ -579,6 +579,16 @@ body .round-btn.challenge-pick::after { content: '친구와 같은 길이'; posi
 .bal-options.board .bal-check { top: 0.4rem; right: 0.4rem; width: 2.1rem; height: 2.1rem; background: #fbbf24; color: #1b1405; font-size: 1.2rem; z-index: 3; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45); }
 .bal-options.board.revealed .bal-opt.selected .bal-img::after { display: none; }
 
+/* 글자 카드(사진 없는 선택지): 큰 글씨 + 칸마다 다른 색. 결과(퍼센트)가 나오면 글씨는 위쪽으로 올라간다 */
+.bal-opt.text-card .bal-label { display: none; }
+.bal-opt.text-card .bal-img { background: linear-gradient(135deg, #be185d, #7c3aed); }
+.bal-opt.text-card[data-i="1"] .bal-img { background: linear-gradient(135deg, #1d4ed8, #0891b2); }
+.bal-opt.text-card[data-i="2"] .bal-img { background: linear-gradient(135deg, #b45309, #dc2626); }
+.bal-opt.text-card[data-i="3"] .bal-img { background: linear-gradient(135deg, #047857, #65a30d); }
+.bal-big { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 1rem 0.9rem; color: #fff; font-weight: 900; font-size: clamp(1.1rem, 4.6vw, 1.75rem); line-height: 1.32; letter-spacing: -0.3px; word-break: keep-all; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.35); }
+.bal-options.board .bal-big { font-size: clamp(0.85rem, 3.4vw, 1.1rem); padding: 0.5rem; }
+.bal-options.revealed .bal-opt.text-card .bal-big { align-items: flex-start; padding-top: 2.6rem; font-size: clamp(0.95rem, 3.6vw, 1.25rem); }
+
 /* 결과(퍼센트) */
 .bal-result { position: absolute; inset: 0; display: none; flex-direction: column; justify-content: flex-end; background: linear-gradient(to top, rgba(8, 8, 14, 0.92) 0%, rgba(8, 8, 14, 0.55) 55%, rgba(8, 8, 14, 0.1) 100%); padding: 0.8rem; text-align: left; z-index: 1; }
 .bal-pct { font-size: clamp(1.6rem, 5vw, 2.6rem); font-weight: 900; line-height: 1; letter-spacing: -1px; }

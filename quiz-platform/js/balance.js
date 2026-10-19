@@ -70,6 +70,14 @@
             im.onerror = function () { im.remove(); };
             im.src = src;
             img.appendChild(im);
+        } else {
+            // 사진이 없으면 글자 카드: 큰 글씨로 선택지를 보여 준다(칸마다 색이 다르다)
+            b.classList.add('text-card');
+            b.dataset.i = String(i % 4);
+            var big = document.createElement('div');
+            big.className = 'bal-big';
+            big.textContent = n >= 4 ? (i + 1) + '. ' + o.label : o.label;
+            img.appendChild(big);
         }
         b.appendChild(img);
 

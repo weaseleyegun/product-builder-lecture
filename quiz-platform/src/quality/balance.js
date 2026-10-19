@@ -193,6 +193,7 @@ export function validateBalanceDraft(d, ctx = {}) {
         if (Number.isInteger(pick) && pick >= opts.length) errors.push(`${tag} pickCount: 선택지 수보다 작아야 함`);
         const ids = new Set();
         const labels = new Set();
+        let withImage = 0;
         opts.forEach((o, k) => {
             const ot = `${tag} option ${k + 1}`;
             if (!o || typeof o !== 'object') { errors.push(`${ot}: 객체여야 함`); return; }
@@ -205,12 +206,20 @@ export function validateBalanceDraft(d, ctx = {}) {
             const nl = normalizeText(label);
             if (nl && labels.has(nl)) errors.push(`${ot} label: 같은 질문 안에서 중복`);
             labels.add(nl);
-            if (!httpsUrl(o.image_url, ALLOWED_IMAGE_HOSTS)) errors.push(`${ot} image_url: 허용된 호스트의 https 주소여야 함`);
+            // 사진은 선택이다: 없으면 글자 카드. 있으면 허용된 호스트의 https 주소여야 한다.
+            const hasImage = o.image_url !== undefined && o.image_url !== null && o.image_url !== '';
+            if (hasImage) {
+                withImage += 1;
+                if (!httpsUrl(o.image_url, ALLOWED_IMAGE_HOSTS)) errors.push(`${ot} image_url: 허용된 호스트의 https 주소여야 함`);
+            }
         });
+        // 한 질문 안에서 사진 카드와 글자 카드가 섞이면 화면이 어색하다
+        if (withImage > 0 && withImage < opts.length) errors.push(`${tag} image_url: 한 질문의 선택지는 모두 사진이 있거나 모두 없어야 함(글자 카드)`);
     });
 
     const credits = Array.isArray(d.credits) ? d.credits : [];
-    if (credits.length === 0) errors.push('credits: 이미지 출처가 필요함');
+    const anyImage = qs.some((q) => q && Array.isArray(q.options) && q.options.some((o) => o && o.image_url !== undefined && o.image_url !== null && o.image_url !== ''));
+    if (anyImage && credits.length === 0) errors.push('credits: 이미지 출처가 필요함');
     credits.forEach((c, i) => {
         const tag = `credit ${i + 1}`;
         if (!c || typeof c !== 'object') { errors.push(`${tag}: 객체여야 함`); return; }
@@ -221,6 +230,7 @@ export function validateBalanceDraft(d, ctx = {}) {
     });
     const imageCount = new Set(qs.flatMap((q) => (q && Array.isArray(q.options) ? q.options.map((o) => o && o.image_url) : [])).filter(Boolean)).size;
     if (credits.length < imageCount) warnings.push(`credits: 이미지 ${imageCount}장에 출처 ${credits.length}개 (같은 이미지를 재사용했다면 정상)`);
+    if (!anyImage && qs.length > 0) warnings.push('이미지가 하나도 없는 글자 카드 세트');
 
     return { ok: errors.length === 0, errors, warnings };
 }

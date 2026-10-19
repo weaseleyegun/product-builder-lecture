@@ -16,7 +16,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { SETS as DUEL_SETS } from '../content/balance_sets.mjs';
 import { BOARD_SETS } from '../content/balance_boards.mjs';
 import { BUDGET_SETS } from '../content/balance_budgets.mjs';
-const SETS = [...DUEL_SETS, ...BOARD_SETS, ...BUDGET_SETS];
+import { EXTREME_SETS } from '../content/balance_extreme.mjs';
+const SETS = [...DUEL_SETS, ...BOARD_SETS, ...BUDGET_SETS, ...EXTREME_SETS];
 import { validateBalanceDraft, budgetCombos } from '../src/quality/balance.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -109,6 +110,24 @@ html,body{margin:0;width:600px;height:400px;overflow:hidden;background:linear-gr
 </style></head><body><div class="k">⚖️ 밸런스 게임 · 예산 조합</div><div class="t">${esc(short)}</div><div class="c">${cells}</div><div class="n">${esc(String(set.rules.budget))}${esc(set.rules.unit)} ${set.rules.mode === 'max' ? '이하' : '전부 소진'}</div></body></html>`;
 }
 
+// 사진 없는 클래식(대결) 세트: 첫 질문의 두 선택지를 큰 글씨로 마주 보게 한다
+function duelTextThumbHtml(set) {
+    const [a, b] = set.questions[0].options;
+    const short = set.title.replace(/ — .*/, '');
+    const sub = set.title.includes(' — ') ? set.title.split(' — ')[1] : '';
+    return `<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;width:600px;height:400px;overflow:hidden;background:#111;font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-serif;color:#fff}
+.p{position:absolute;top:0;width:300px;height:400px;display:flex;align-items:flex-start;justify-content:center;text-align:center;padding:92px 22px 0;box-sizing:border-box;font-size:40px;font-weight:900;line-height:1.25;word-break:keep-all;text-shadow:0 3px 12px rgba(0,0,0,.4)}
+.l{left:0;background:linear-gradient(135deg,#be185d,#7c3aed)}.r{left:300px;background:linear-gradient(135deg,#1d4ed8,#0891b2)}
+.vs{position:absolute;left:300px;top:150px;transform:translate(-50%,-50%);width:92px;height:92px;border-radius:50%;background:#0f0f16;border:4px solid #fbbf24;color:#fff;font:900 italic 38px sans-serif;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 24px rgba(0,0,0,.5)}
+.bar{position:absolute;left:0;right:0;bottom:0;height:170px;background:linear-gradient(to top,rgba(8,8,14,.97),rgba(8,8,14,.8) 60%,transparent);display:flex;flex-direction:column;justify-content:flex-end;align-items:center;padding:0 24px 18px;text-align:center}
+.k{font-size:22px;color:#fbbf24;font-weight:900;margin-bottom:4px}.t{font-size:38px;font-weight:900;line-height:1.2;text-shadow:0 3px 12px rgba(0,0,0,.5)}
+</style></head><body>
+<div class="p l">${esc(a.label)}</div><div class="p r">${esc(b.label)}</div><div class="vs">VS</div>
+<div class="bar"><div class="k">🔥 ${esc(short)}</div><div class="t">${esc(sub || short)}</div></div>
+</body></html>`;
+}
+
 function boardThumbHtml(set, files) {
     const opts = (set.kind === 'budget' ? set.questions.flatMap((q) => q.options) : set.questions[0].options).filter((o) => o.src).slice(0, 9);
     const short = set.title.replace(/ — .*/, '');
@@ -126,6 +145,7 @@ html,body{margin:0;width:600px;height:400px;overflow:hidden;background:#111;font
 
 function thumbHtml(set, files) {
     if (set.kind === 'budget') return set.questions.flatMap((q) => q.options).filter((o) => o.src).length >= 4 ? boardThumbHtml(set, files) : textThumbHtml(set);
+    if (!set.questions.some((q) => q.options.some((op) => op.src))) return set.questions[0].options.length >= 4 ? textThumbHtml(set) : duelTextThumbHtml(set);
     if (set.questions[0].options.length >= 4) return boardThumbHtml(set, files);
     const [a, b] = set.questions[0].options;
     const short = set.title.replace(/ — .*/, '');
