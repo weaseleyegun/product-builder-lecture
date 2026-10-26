@@ -9,3 +9,6 @@ images/general_*
 # 확대 작업 산출물(곡 검색 결과 JSON) — 캐시와 같이 로컬에만 둔다
 content/extend/songs_*.json
 content/extend/years_*.json
+
+# taste-skill 작업 폴더(검사 스크린샷 등) — 로컬에만 둔다
+.taste-skill/

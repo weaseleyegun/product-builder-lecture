@@ -1,0 +1,50 @@
+[
+ {
+  "file": "design-preview/img/footer-concert-jpg.jpg",
+  "media": "image",
+  "ref": "commons:44256602",
+  "title": "Taemin at K-POP Concert in October 2015 01",
+  "creator": "위드태민::WithTaemin随行",
+  "creatorUrl": null,
+  "date": "2015-10-03",
+  "license": "CC BY 4.0",
+  "licenseCode": "by",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0",
+  "creditRequired": true,
+  "page": "https://commons.wikimedia.org/wiki/File:Taemin_at_K-POP_Concert_in_October_2015_01.jpg",
+  "via": "Wikimedia Commons",
+  "image": "https://upload.wikimedia.org/wikipedia/commons/0/07/Taemin_at_K-POP_Concert_in_October_2015_01.jpg",
+  "width": 910,
+  "height": 1370,
+  "bytes": 590019,
+  "credit": "\"Taemin at K-POP Concert in October 2015 01\" by 위드태민::WithTaemin随行, CC BY 4.0, via Wikimedia Commons",
+  "notes": [],
+  "saved": "2026-10-20T05:51:20.171Z"
+ },
+ {
+  "file": "design-preview/img/walkman-clip.webm",
+  "media": "video",
+  "poster": "design-preview/img/walkman-clip-poster.jpg",
+  "ref": "commons:143914028",
+  "title": "Sony Cassette Walkman II (1981)",
+  "creator": "Maximilian Schönherr",
+  "creatorUrl": null,
+  "date": "2024-01-13",
+  "license": "CC BY-SA 4.0",
+  "licenseCode": "by-sa",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+  "creditRequired": true,
+  "page": "https://commons.wikimedia.org/wiki/File:Sony_Cassette_Walkman_II_(1981).webm",
+  "via": "Wikimedia Commons",
+  "video": "https://upload.wikimedia.org/wikipedia/commons/transcoded/e/ed/Sony_Cassette_Walkman_II_%281981%29.webm/Sony_Cassette_Walkman_II_%281981%29.webm.480p.vp9.webm",
+  "width": 854,
+  "height": 480,
+  "duration": 13.7,
+  "bytes": 335284,
+  "credit": "\"Sony Cassette Walkman II (1981)\" by Maximilian Schönherr, CC BY-SA 4.0, via Wikimedia Commons",
+  "notes": [
+   "Share-alike: an altered version (recoloured, combined with other pictures) must be shared under the same licence."
+  ],
+  "saved": "2026-10-20T05:58:35.169Z"
+ }
+]
