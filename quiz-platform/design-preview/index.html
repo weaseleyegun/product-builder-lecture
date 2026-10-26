@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Quiz-Rank.com — 듣고 보고 맞히는 퀴즈 놀이터 (디자인 시안)</title>
-<meta name="description" content="K-POP·애니·팝송 노래 퀴즈, 점점 선명해지는 사진 퀴즈, 이상형 월드컵, 밸런스 게임. 회원가입 없이 무료.">
+<title>Quiz-Rank.com — 노래 듣고 맞히는 퀴즈 놀이터 (디자인 시안)</title>
+<meta name="description" content="소리만 듣고 가려진 앨범 포스터를 맞히는 K-POP·애니·팝송 노래 퀴즈, 점점 선명해지는 사진 퀴즈, 이상형 월드컵, 밸런스 게임. 회원가입 없이 무료.">
 <script>document.documentElement.classList.add('js')</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -30,31 +30,35 @@
 
   <div class="hero-main">
     <h1 class="lines display">
-      <span class="line"><span data-line style="--i:0">듣고 보고</span></span>
-      <span class="line"><span data-line style="--i:1">맞혀라</span></span>
+      <span class="line"><span data-line style="--i:0">이 노래,</span></span>
+      <span class="line"><span data-line style="--i:1">뭐더라?</span></span>
     </h1>
 
     <div class="hero-left">
-      <p data-rise style="--i:3">K-POP·애니·팝송 노래 퀴즈부터 점점 선명해지는 사진 퀴즈, 월드컵, 밸런스 게임까지. 회원가입 없이 무료예요.</p>
+      <p data-rise style="--i:3">소리만 듣고 모자이크로 가려진 앨범 포스터의 노래를 맞혀 보세요. 회원가입 없이 무료예요.</p>
       <a class="button big" data-rise style="--i:4" href="https://quiz-rank.com/quiz-list">퀴즈 시작하기</a>
     </div>
 
     <figure class="hero-photo" data-drift>
-      <canvas id="shot" width="780" height="1040" aria-label="점점 선명해지는 사진"></canvas>
-      <img id="shot-img" src="img/hero-1.jpg" width="900" height="600" alt="파리의 에펠탑을 아래에서 올려다본 사진">
+      <div class="hero-audio" aria-hidden="true"><div id="yt-player"></div></div>
+      <canvas id="shot" width="1040" height="1040" role="img" aria-label="모자이크로 가려진 앨범 포스터"></canvas>
+      <button type="button" class="hero-play" id="hero-play" hidden>노래 듣기</button>
     </figure>
 
     <section class="duel" id="duel" aria-label="맛보기 퀴즈" data-rise style="--i:5">
-      <p class="duel-q" id="duel-q">이곳은 어디일까요?</p>
+      <p class="duel-q" id="duel-q">이 노래 제목은?</p>
       <div class="duel-opts" id="duel-opts">
-        <button type="button">에펠탑</button>
-        <button type="button">도쿄타워</button>
-        <button type="button">롯데월드타워</button>
-        <button type="button">남산타워</button>
+        <button type="button">뉴진스 - Hype Boy</button>
+        <button type="button">뉴진스 - Ditto</button>
+        <button type="button">르세라핌 - ANTIFRAGILE</button>
+        <button type="button">아일릿 - Magnetic</button>
       </div>
       <p class="duel-score" id="duel-score" aria-live="polite">지금 맞히면 <b id="duel-pts" class="nums">100</b>점</p>
-      <p class="duel-note" id="duel-note">사진은 20초에 걸쳐 선명해지고, 점수는 100점에서 20점까지 내려가요.</p>
-      <button type="button" class="duel-next" id="duel-next" hidden>다음 사진</button>
+      <p class="duel-note" id="duel-note">노래가 나오는 동안 포스터가 20초에 걸쳐 선명해져요. 빨리 맞힐수록 점수가 높아요.</p>
+      <div class="duel-row">
+        <button type="button" class="duel-next" id="duel-next" hidden>다음 곡</button>
+        <button type="button" class="duel-sound" id="duel-sound" hidden>소리 끄기</button>
+      </div>
     </section>
   </div>
 </header>
@@ -163,7 +167,7 @@
       <p><b>문의</b><br><a class="link-plain" href="mailto:admin@quiz-rank.com">admin@quiz-rank.com</a></p>
       <p><b>안내</b><br><a class="link-plain" href="https://quiz-rank.com/terms">이용약관</a> · <a class="link-plain" href="https://quiz-rank.com/privacy">개인정보처리방침</a> · <a class="link-plain" href="https://quiz-rank.com/copyright">저작권 신고</a></p>
     </div>
-    <p class="foot-credit">사진 출처: 에펠탑 Benh LIEU SONG(퍼블릭 도메인) · 펭귄 Matti Blume(CC BY-SA 4.0) · 경복궁 Basile Morin(CC BY-SA 4.0) · 피자 Fabryx98(CC BY-SA 4.0) · 워크맨 Dillan Payne(CC BY-SA 4.0) · 세계 명소 Yann, King of Hearts(CC BY-SA 4.0) · 비빔밥 Chloe Lim(CC BY 2.0) · 홍학 Wilfredor(CC0) · 별이 빛나는 밤 Vincent van Gogh(퍼블릭 도메인) · 무대 사진 위드태민(CC BY 4.0) · 영상 Maximilian Schönherr(CC BY-SA 4.0) — 모두 Wikimedia Commons.</p>
+    <p class="foot-credit">사진 출처: 에펠탑 Benh LIEU SONG(퍼블릭 도메인) · 펭귄 Matti Blume(CC BY-SA 4.0) · 경복궁 Basile Morin(CC BY-SA 4.0) · 피자 Fabryx98(CC BY-SA 4.0) · 워크맨 Dillan Payne(CC BY-SA 4.0) · 세계 명소 Yann, King of Hearts(CC BY-SA 4.0) · 비빔밥 Chloe Lim(CC BY 2.0) · 홍학 Wilfredor(CC0) · 별이 빛나는 밤 Vincent van Gogh(퍼블릭 도메인) · 무대 사진 위드태민(CC BY 4.0) · 영상 Maximilian Schönherr(CC BY-SA 4.0) — 모두 Wikimedia Commons. 첫 화면의 앨범 포스터는 맞히기 용도로 보여 주며 저작권은 각 음반사와 아티스트에게 있어요.</p>
     <p class="foot-legal">© 2026 Quiz-Rank.com</p>
   </div>
 </footer>
