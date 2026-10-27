@@ -111,24 +111,18 @@ a.tile:active { transform: scale(0.985); }
 .tile-photo { background: #000; color: #f4f4f4; }
 .tile-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform 700ms var(--ease-soft); }
 .tile-photo:hover img { transform: scale(1.05); }
-.tile-photo .tile-cap { left: 0; right: 0; top: 0; bottom: auto; padding: 12px; background: #000; color: #f4f4f4; }
+.tile-photo .tile-cap { left: 0; right: 0; top: 0; bottom: auto; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.6em; padding: 12px 14px; text-align: left; background: #000; color: #f4f4f4; }
+.cap-word { font-family: var(--font-display); font-weight: 400; font-size: var(--step-lead); line-height: 1.15; letter-spacing: -0.02em; }
+.cap-sub { font-size: var(--step-small); font-weight: 600; color: #cfcfcf; }
 a.tile.tile-photo:hover { background: #000; color: #f4f4f4; }
 
 /* ───────── 3. 맺음 ───────── */
-.foot { display: grid; grid-template-columns: 1fr 1fr; min-height: calc(100svh - var(--nav-h)); background: var(--field-4); color: var(--field-4-ink); }
-.foot-photo { position: relative; overflow: clip; background: #000; }
-.foot-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 12%; transform: scale(1.18); transform-origin: 50% 14%; background: #000; }
-.foot-side { display: flex; flex-direction: column; padding: 40px var(--margin) 28px clamp(24px, 5.5vw, 96px); }
-.foot-brand { align-self: flex-start; font-family: var(--font-display); font-size: var(--step-lead); letter-spacing: -0.02em; text-decoration: none; transition: color var(--t-hover) ease; }
-.foot-brand:hover { color: var(--accent); }
-.foot-menu { display: flex; flex-direction: column; align-items: flex-start; gap: clamp(12px, 1.9vw, 28px); margin-top: clamp(40px, 6vw, 80px); font-weight: 800; font-size: var(--step-head); line-height: 1.1; letter-spacing: -0.02em; }
-.foot-menu a { text-decoration: none; transition: transform var(--t-ui) var(--ease-out), color var(--t-hover) ease; }
-.foot-menu:hover a { color: #9d9d9d; }
-.foot-menu a:hover { color: #fff; transform: translateX(12px); }
-.foot-info { display: grid; grid-template-columns: auto auto; justify-content: start; gap: 24px clamp(24px, 4vw, 64px); margin-top: clamp(32px, 4.4vw, 64px); font-size: var(--step-small); line-height: 1.7; }
+.foot { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: var(--gutter); row-gap: 20px; padding: clamp(40px, 5vw, 72px) var(--margin) 32px; background: var(--field-4); color: var(--field-4-ink); }
+.foot-info { grid-column: 1 / 5; display: grid; grid-template-columns: auto auto; justify-content: start; align-content: start; gap: 24px clamp(24px, 4vw, 64px); font-size: var(--step-small); line-height: 1.7; }
+.foot-info p { margin: 0; }
 .foot-info b { color: #bdbdbd; font-weight: 600; }
-.foot-credit { margin-top: auto; padding-top: 28px; max-width: 64ch; font-size: 16px; line-height: 1.55; color: #c4c4c4; }
-.foot-legal { margin-top: 14px; font-size: var(--step-small); color: #c4c4c4; }
+.foot-credit { grid-column: 5 / 13; max-width: 72ch; font-size: 16px; line-height: 1.55; color: #c4c4c4; }
+.foot-legal { grid-column: 1 / -1; margin-top: 8px; font-size: var(--step-small); color: #c4c4c4; }
 
 /* ───────── 움직임 ───────── */
 @media (prefers-reduced-motion: no-preference) {
@@ -150,8 +144,7 @@ a.tile.tile-photo:hover { background: #000; color: #f4f4f4; }
   .hero-photo { grid-column: 1 / 7; grid-row: 4; width: 100%; align-self: start; margin-top: 28px; }
   .duel { grid-column: 7 / 13; grid-row: 4; width: auto; justify-self: stretch; align-self: start; margin-top: 28px; }
   .wall { grid-template-columns: repeat(3, minmax(0, 1fr)); --step-tile: clamp(44px, 9vw, 96px); }
-  .foot { grid-template-columns: 1fr; }
-  .foot-photo { height: 60svh; }
+  .foot-info, .foot-credit { grid-column: 1 / -1; }
 }
 
 /* ───────── 휴대폰 ───────── */
@@ -173,7 +166,6 @@ a.tile.tile-photo:hover { background: #000; color: #f4f4f4; }
   .duel-opts .o-who { font-size: var(--step-small); }
   .wall { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; --step-tile: 12vw; }
   .tile-cap { left: 8px; right: 8px; bottom: 12px; font-size: var(--step-small); }
-  .foot-photo { height: 50svh; }
-  .foot-menu { gap: 20px; }
+  .tile-photo .tile-cap { left: 0; right: 0; bottom: auto; padding: 10px 12px; }
   .foot-info { grid-template-columns: 1fr; }
 }

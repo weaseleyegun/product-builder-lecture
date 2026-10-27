@@ -1,4 +1,4 @@
-// Quiz-Rank.com 홈 시안: 첫 화면의 맛보기 퀴즈(모자이크로 가려진 앨범 포스터 + 자동 재생 노래), 타일 등장, 푸터 사진 움직임.
+// Quiz-Rank.com 홈 시안: 첫 화면의 맛보기 퀴즈(모자이크로 가려진 앨범 포스터 + 자동 재생 노래), 타일 등장.
 // 맛보기 점수는 실제 사진 퀴즈(js/utils/reveal.js)와 같은 규칙이다: 20초에 걸쳐 선명해지고, 점수는 100점에서 20점까지 선형으로 줄어든다.
 // 시계는 노래가 실제로 재생되는 동안에만 간다. 노래는 실제 노래 퀴즈와 같은 YouTube 공식 영상 플레이어(화면은 가림)로 재생한다.
 (function () {
@@ -255,23 +255,5 @@
     }, { rootMargin: '0px 0px -10% 0px', threshold: 0.05 });
     tiles.forEach(function (t) { tio.observe(t); });
     window.addEventListener('load', function () { setTimeout(function () { tiles.forEach(function (t) { var r = t.getBoundingClientRect(); if (r.top < innerHeight && r.bottom > 0) t.classList.add('is-in'); }); }, 2500); });
-  }
-
-  // ───────── 사진 움직임: 스크롤에 따라 천천히(transform 만) ─────────
-  var drifters = Array.prototype.slice.call(document.querySelectorAll('[data-drift]'));
-  if (drifters.length && !reduce) {
-    var ticking = false;
-    var update = function () {
-      ticking = false;
-      drifters.forEach(function (el) {
-        var host = el.parentNode;
-        var r = host.getBoundingClientRect();
-        if (r.bottom < -200 || r.top > innerHeight + 200) return;
-        var p = (r.top + r.height / 2 - innerHeight / 2) / innerHeight;   // -1 … 1
-        if (el.closest('.foot-photo')) el.style.transform = 'scale(1.18) translateY(' + (p * 22).toFixed(1) + 'px)';
-      });
-    };
-    window.addEventListener('scroll', function () { if (!ticking) { ticking = true; requestAnimationFrame(update); } }, { passive: true });
-    update();
   }
 })();
