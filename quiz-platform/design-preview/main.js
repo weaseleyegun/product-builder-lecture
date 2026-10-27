@@ -25,7 +25,6 @@
   var soundBtn = document.getElementById('duel-sound');
   var playBtn = document.getElementById('hero-play');
   var NOTE = noteEl ? noteEl.textContent : '';
-  if (canvas && canvas.getContext && optsEl) initDuel();
 
   // YouTube IFrame API 는 처음 필요할 때 한 번만 불러온다.
   var apiState = 0, apiWaiters = [];
@@ -42,6 +41,9 @@
     document.head.appendChild(s);
   }
 
+  // (YouTube 불러오기 변수가 만들어진 다음에 시작해야 한다)
+  if (canvas && canvas.getContext && optsEl) initDuel();
+
   function initDuel() {
     var ctx = canvas.getContext('2d');
     var off = document.createElement('canvas');
@@ -49,7 +51,7 @@
     var imgs = ROUNDS.map(function (r) { var im = new Image(); im.src = r.art; return im; });
     var round = -1, timer = 0, answered = false;
     var player = null, ready = false, startedOnce = false, replays = 0, errors = 0, audioDead = false;
-    var running = false, elapsed = 0, lastT = 0, blockedT = 0, advanceT = 0;
+    var running = false, elapsed = 0, lastT = 0, blockedT = 0, advanceT = 0, probed = false;
 
     function size() {
       var dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -116,11 +118,12 @@
         setScore(reduce ? '맞히면 <b id="duel-pts" class="nums">100</b>점' : '지금 맞히면 <b id="duel-pts" class="nums">100</b>점');
         if (audioDead) clockOn();
         timer = setInterval(tick, 100);
-        playRound();
       };
       var im = imgs[round];
       if (im.complete && im.naturalWidth) go();
       else { im.addEventListener('load', go, { once: true }); im.addEventListener('error', function () { advanceT = setTimeout(function () { begin(round + 1); }, 300); }, { once: true }); }
+      playRound();   // YouTube 불러오기는 포스터 이미지와 동시에 시작한다
+      if (!probed) { probed = true; probeAutoplay().then(function (ok) { if (!ok) showBlocked(); }); }
     }
 
     function tick() {
@@ -136,10 +139,25 @@
       var r = ROUNDS[round];
       player.loadVideoById({ videoId: r.vid, startSeconds: r.start, endSeconds: r.end });
     }
-    function armBlockedCheck() {
-      clearTimeout(blockedT);
-      // 브라우저가 소리 있는 자동 재생을 막으면 재생이 시작되지 않는다 → 포스터 위에 '노래 듣기' 버튼을 보여 준다.
-      blockedT = setTimeout(function () { if (!startedOnce && !answered) { showPlay(); setNote('브라우저가 소리 자동 재생을 막았어요. 포스터의 ‘노래 듣기’를 눌러 주세요.'); } }, 2200);
+    // 브라우저는 사용자가 한 번도 누르지 않은 페이지의 소리 있는 자동 재생을 막는다(Chrome·Safari·Firefox 공통, 사이트가 바꿀 수 없다).
+    // 막힌 것을 최대한 빨리 알아채서 '노래 듣기' 버튼을 바로 보여 준다: ① 시작하자마자 무음 소리를 재생해 보는 검사 ② YouTube 의 onAutoplayBlocked ③ 안전망 타이머.
+    var BLOCKED_NOTE = '브라우저가 소리 자동 재생을 막았어요. 포스터의 ‘노래 듣기’를 눌러 주세요.';
+    function showBlocked() { if (startedOnce || answered || audioDead) return; showPlay(); setNote(BLOCKED_NOTE); }
+    function armBlockedCheck() { clearTimeout(blockedT); blockedT = setTimeout(showBlocked, 1500); }
+    function probeAutoplay() {
+      return new Promise(function (resolve) {
+        try {
+          var n = 800, buf = new ArrayBuffer(44 + n), v = new DataView(buf);
+          var w = function (o, s) { for (var i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+          w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+          v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, n, true);
+          for (var k = 0; k < n; k++) v.setUint8(44 + k, 128);   // 8비트 무음
+          var url = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+          var a = new Audio(url), p = a.play();
+          if (!p || !p.then) { resolve(true); return; }
+          p.then(function () { a.pause(); URL.revokeObjectURL(url); resolve(true); }, function (err) { URL.revokeObjectURL(url); resolve(!(err && err.name === 'NotAllowedError')); });
+        } catch (e) { resolve(true); }
+      });
     }
     function noAudio() {
       audioDead = true; hidePlay(); soundBtn.hidden = true;
@@ -147,14 +165,13 @@
     }
     function playRound() {
       if (audioDead) return;
-      hidePlay();
       if (player) { if (ready) { loadClip(); armBlockedCheck(); } return; }
       var r = ROUNDS[round];
       withYT(function () {
         player = new YT.Player('yt-player', {
           width: '640', height: '360', videoId: r.vid,
           playerVars: { autoplay: 1, controls: 0, disablekb: 1, fs: 0, rel: 0, playsinline: 1, modestbranding: 1, iv_load_policy: 3, start: r.start, end: r.end, origin: location.origin },
-          events: { onReady: onReady, onStateChange: onState, onError: onError }
+          events: { onReady: onReady, onStateChange: onState, onError: onError, onAutoplayBlocked: showBlocked }
         });
       }, noAudio);
     }
