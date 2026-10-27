@@ -99,7 +99,12 @@
       optsEl.innerHTML = '';
       order.forEach(function (o) {
         var b = document.createElement('button');
-        b.type = 'button'; b.textContent = o.t; b.dataset.ok = o.ok ? '1' : '0';
+        b.type = 'button'; b.dataset.ok = o.ok ? '1' : '0';
+        var cut = o.t.indexOf(' - ');   // '가수 - 곡명' 을 두 칸으로 나눠 좁은 화면에서는 가수 아래 곡명으로 쌓는다
+        [['o-who', cut < 0 ? '' : o.t.slice(0, cut)], ['o-dash', cut < 0 ? '' : ' - '], ['o-title', cut < 0 ? o.t : o.t.slice(cut + 3)]].forEach(function (p) {
+          if (!p[1]) return;
+          var s = document.createElement('span'); s.className = p[0]; s.textContent = p[1]; b.appendChild(s);
+        });
         b.addEventListener('click', function () { answer(b); });
         optsEl.appendChild(b);
       });
@@ -205,7 +210,7 @@
       canvas.setAttribute('aria-label', r.who + ' ‘' + r.title + '’ 앨범 포스터');
       setNote(r.who + ' - ' + r.title + ' · 포스터는 ' + r.cover + ' 커버예요.');
       if (right) setScore('정답! <b class="nums">' + pts + '</b>점');
-      else setScore('아쉬워요. 정답은 ' + r.who + ' - ' + r.title);
+      else setScore('아쉬워요! 정답은 노란 보기예요');
       nextBtn.hidden = false;
       nextBtn.focus({ preventScroll: true });
       if (player && ready && startedOnce) { replays = 1; loadClip(); }   // 정답을 확인한 뒤 같은 구간을 한 번 더 들려 준다

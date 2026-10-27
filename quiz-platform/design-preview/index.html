@@ -17,7 +17,7 @@
 <body>
 
 <!-- ───────── 1. 첫 화면 ───────── -->
-<header class="hero" id="top">
+<header class="site-head">
   <nav class="nav" aria-label="주 메뉴">
     <a class="brand" href="#top" aria-label="Quiz-Rank 처음으로">QUIZ-RANK</a>
     <ul class="nav-links" role="list">
@@ -27,7 +27,9 @@
     </ul>
     <a class="button nav-action" href="https://quiz-rank.com/quiz-list">시작하기</a>
   </nav>
+</header>
 
+<section class="hero" id="top" aria-label="맛보기 퀴즈">
   <div class="hero-main">
     <h1 class="lines display">
       <span class="line"><span data-line style="--i:0">이 노래,</span></span>
@@ -43,25 +45,25 @@
       <div class="hero-audio" aria-hidden="true"><div id="yt-player"></div></div>
       <canvas id="shot" width="1040" height="1040" role="img" aria-label="모자이크로 가려진 앨범 포스터"></canvas>
       <button type="button" class="hero-play" id="hero-play" hidden>노래 듣기</button>
+      <p class="hero-hud" id="duel-score" aria-live="polite">지금 맞히면 <b id="duel-pts" class="nums">100</b>점</p>
     </figure>
 
     <section class="duel" id="duel" aria-label="맛보기 퀴즈" data-rise style="--i:5">
       <p class="duel-q" id="duel-q">이 노래 제목은?</p>
       <div class="duel-opts" id="duel-opts">
-        <button type="button">뉴진스 - Hype Boy</button>
-        <button type="button">뉴진스 - Ditto</button>
-        <button type="button">르세라핌 - ANTIFRAGILE</button>
-        <button type="button">아일릿 - Magnetic</button>
+        <button type="button"><span class="o-who">뉴진스</span><span class="o-dash"> - </span><span class="o-title">Hype Boy</span></button>
+        <button type="button"><span class="o-who">뉴진스</span><span class="o-dash"> - </span><span class="o-title">Ditto</span></button>
+        <button type="button"><span class="o-who">르세라핌</span><span class="o-dash"> - </span><span class="o-title">ANTIFRAGILE</span></button>
+        <button type="button"><span class="o-who">아일릿</span><span class="o-dash"> - </span><span class="o-title">Magnetic</span></button>
       </div>
-      <p class="duel-score" id="duel-score" aria-live="polite">지금 맞히면 <b id="duel-pts" class="nums">100</b>점</p>
-      <p class="duel-note" id="duel-note">노래가 나오는 동안 포스터가 20초에 걸쳐 선명해져요. 빨리 맞힐수록 점수가 높아요.</p>
-      <div class="duel-row">
+      <div class="duel-foot">
         <button type="button" class="duel-next" id="duel-next" hidden>다음 곡</button>
         <button type="button" class="duel-sound" id="duel-sound" hidden>소리 끄기</button>
       </div>
+      <p class="duel-note" id="duel-note">노래가 나오는 동안 포스터가 20초에 걸쳐 선명해져요. 빨리 맞힐수록 점수가 높아요.</p>
     </section>
   </div>
-</header>
+</section>
 
 <main>
 
