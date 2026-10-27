@@ -1,4 +1,4 @@
-// Quiz-Rank.com 홈 시안: 첫 화면의 맛보기 퀴즈(모자이크로 가려진 앨범 포스터 + 자동 재생 노래), 진행 방식 아코디언, 타일 등장, 사진 움직임.
+// Quiz-Rank.com 홈 시안: 첫 화면의 맛보기 퀴즈(모자이크로 가려진 앨범 포스터 + 자동 재생 노래), 타일 등장, 푸터 사진 움직임.
 // 맛보기 점수는 실제 사진 퀴즈(js/utils/reveal.js)와 같은 규칙이다: 20초에 걸쳐 선명해지고, 점수는 100점에서 20점까지 선형으로 줄어든다.
 // 시계는 노래가 실제로 재생되는 동안에만 간다. 노래는 실제 노래 퀴즈와 같은 YouTube 공식 영상 플레이어(화면은 가림)로 재생한다.
 (function () {
@@ -246,28 +246,6 @@
     begin(0);
   }
 
-  // ───────── 짧은 영상: 움직임을 줄이는 설정이면 첫 장면만 ─────────
-  var clip = document.getElementById('clip');
-  if (clip) {
-    if (reduce) { clip.removeAttribute('autoplay'); clip.pause(); }
-    else if ('IntersectionObserver' in window) {
-      new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { var p = clip.play(); if (p && p.catch) p.catch(function () {}); } else clip.pause(); }); }, { threshold: 0.2 }).observe(clip);
-    } else { var p0 = clip.play(); if (p0 && p0.catch) p0.catch(function () {}); }
-  }
-
-  // ───────── 진행 방식 아코디언 ─────────
-  var steps = document.getElementById('steps');
-  if (steps) {
-    var items = Array.prototype.slice.call(steps.querySelectorAll('.step'));
-    items.forEach(function (it) {
-      var openIt = function () {
-        if (it.classList.contains('is-open')) return;
-        items.forEach(function (o) { var open = o === it; o.classList.toggle('is-open', open); o.querySelector('h3 button').setAttribute('aria-expanded', open ? 'true' : 'false'); });
-      };
-      it.addEventListener('click', openIt);
-    });
-  }
-
   // ───────── 타일: 줄 단위로 차례대로 등장 ─────────
   var tiles = Array.prototype.slice.call(document.querySelectorAll('.wall .tile'));
   if (tiles.length && 'IntersectionObserver' in window && !reduce) {
@@ -286,12 +264,11 @@
     var update = function () {
       ticking = false;
       drifters.forEach(function (el) {
-        var host = el.classList.contains('show-object') ? el : el.parentNode;
+        var host = el.parentNode;
         var r = host.getBoundingClientRect();
         if (r.bottom < -200 || r.top > innerHeight + 200) return;
         var p = (r.top + r.height / 2 - innerHeight / 2) / innerHeight;   // -1 … 1
-        if (el.classList.contains('show-object')) el.style.transform = 'rotate(' + (-5 + p * 4).toFixed(2) + 'deg) translateY(' + (p * -28).toFixed(1) + 'px)';
-        else if (el.closest('.foot-photo')) el.style.transform = 'scale(1.18) translateY(' + (p * 22).toFixed(1) + 'px)';
+        if (el.closest('.foot-photo')) el.style.transform = 'scale(1.18) translateY(' + (p * 22).toFixed(1) + 'px)';
       });
     };
     window.addEventListener('scroll', function () { if (!ticking) { ticking = true; requestAnimationFrame(update); } }, { passive: true });
