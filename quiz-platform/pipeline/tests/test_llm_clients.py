@@ -1,0 +1,121 @@
+import json
+
+import httpx
+import pytest
+
+from alias_pipeline.cli import ping_command
+from alias_pipeline.llm.base import LLMFormatError, LLMUnavailable
+from alias_pipeline.llm.gemini import GeminiClient
+from alias_pipeline.llm.ollama import OllamaClient
+from alias_pipeline.models import CallMetrics
+
+SCHEMA = {"type": "object", "properties": {"aliases": {"type": "array"}}}
+
+
+def ollama_reply(content, total_duration=2_000_000_000, prompt=50, completion=20):
+    return {"message": {"role": "assistant", "content": content}, "total_duration": total_duration,
+            "prompt_eval_count": prompt, "eval_count": completion}
+
+
+def make(handler, model="gemma3:4b"):
+    return OllamaClient(model, base_url="http://ollama.test", transport=httpx.MockTransport(handler))
+
+
+def test_ollama_parses_json_and_metrics():
+    client = make(lambda req: httpx.Response(200, json=ollama_reply('{"aliases": []}')))
+    data, m = client.chat_json("sys", "user", SCHEMA)
+    assert data == {"aliases": []}
+    assert (m.prompt_tokens, m.completion_tokens, m.retries, m.model) == (50, 20, 0, "gemma3:4b")
+    assert abs(m.latency_s - 2.0) < 0.01
+
+
+def test_ollama_request_body():
+    seen = []
+
+    def handler(req):
+        seen.append(json.loads(req.content))
+        return httpx.Response(200, json=ollama_reply("{}"))
+
+    make(handler).chat_json("SYS", "USER", SCHEMA)
+    body = seen[0]
+    assert body["stream"] is False and body["options"]["temperature"] == 0
+    assert body["format"] == SCHEMA
+    assert [(m["role"], m["content"]) for m in body["messages"]] == [("system", "SYS"), ("user", "USER")]
+    assert "think" not in body
+    make(handler, model="qwen3:8b").chat_json("SYS", "USER", SCHEMA)
+    assert seen[1]["think"] is False
+
+
+def test_ollama_think_rejected_by_old_server_is_retried_without_it():
+    seen = []
+
+    def handler(req):
+        body = json.loads(req.content)
+        seen.append(body)
+        if "think" in body:
+            return httpx.Response(400, json={"error": "think not supported"})
+        return httpx.Response(200, json=ollama_reply("{}"))
+
+    data, m = make(handler, model="qwen3:8b").chat_json("s", "u")
+    assert data == {} and "think" not in seen[-1] and len(seen) == 2
+
+
+def test_ollama_retries_once_on_invalid_json():
+    replies = iter([ollama_reply("not json"), ollama_reply('{"aliases": []}')])
+    data, m = make(lambda req: httpx.Response(200, json=next(replies))).chat_json("s", "u")
+    assert data == {"aliases": []} and m.retries == 1
+    assert m.prompt_tokens == 100 and m.completion_tokens == 40  # 재시도 비용까지 합산
+
+
+def test_ollama_raises_format_error_after_retry():
+    client = make(lambda req: httpx.Response(200, json=ollama_reply("still not json")))
+    with pytest.raises(LLMFormatError):
+        client.chat_json("s", "u")
+
+
+def test_ollama_accepts_fenced_json():
+    client = make(lambda req: httpx.Response(200, json=ollama_reply('```json\n{"aliases": []}\n```')))
+    assert client.chat_json("s", "u")[0] == {"aliases": []}
+
+
+def test_ollama_connect_error_is_unavailable():
+    def handler(req):
+        raise httpx.ConnectError("refused", request=req)
+
+    with pytest.raises(LLMUnavailable):
+        make(handler).chat_json("s", "u")
+
+
+def test_ollama_server_error_is_unavailable():
+    with pytest.raises(LLMUnavailable):
+        make(lambda req: httpx.Response(500, text="boom")).chat_json("s", "u")
+
+
+def test_gemini_parses_and_sends_key_in_header():
+    seen = {}
+
+    def handler(req):
+        seen["req"] = req
+        return httpx.Response(200, json={
+            "candidates": [{"content": {"parts": [{"text": '{"aliases": []}'}]}}],
+            "usageMetadata": {"promptTokenCount": 30, "candidatesTokenCount": 7},
+        })
+
+    client = GeminiClient("gemini-2.0-flash", api_key="SECRET-KEY", transport=httpx.MockTransport(handler))
+    data, m = client.chat_json("sys", "user", SCHEMA)
+    assert data == {"aliases": []}
+    assert (m.prompt_tokens, m.completion_tokens, m.retries) == (30, 7, 0)
+    assert seen["req"].headers["x-goog-api-key"] == "SECRET-KEY"
+    assert "SECRET-KEY" not in str(seen["req"].url)
+
+
+class FakeClient:
+    name = "fake-model"
+
+    def chat_json(self, system, user, schema=None):
+        return {"ok": True}, CallMetrics(model="fake-model", latency_s=2.0, prompt_tokens=10, completion_tokens=40)
+
+
+def test_ping_command_reports_latency_and_throughput():
+    r = ping_command(FakeClient())
+    assert r["ok"] is True and r["latency_s"] == 2.0 and r["tokens_per_s"] == 20.0
