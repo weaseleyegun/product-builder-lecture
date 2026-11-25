@@ -56,15 +56,25 @@ export function aliasIsRedundant(alias, ownTitle, pool) {
     return AnswerMatch.isCorrect(alias, ownTitle, null, pool);
 }
 
-// 같은 퀴즈의 다른 문제 정답(또는 그 문제의 기존 별칭)이 이 별칭을 인정하면 충돌이다.
-// quizQuestions: [{ id, answer, options }] (자기 문제 포함). 정답 보기가 정확히 하나가 아닌 문제는 건너뛴다.
-export function aliasConflicts(alias, ownQuestionId, quizQuestions) {
+// quizQuestions: [{ id, answer, options }] → [{ id, title, aliases }]. 정답 보기가 정확히 하나가 아닌 문제는 건너뛴다.
+function answerRows(quizQuestions) {
     const rows = [];
     for (const row of quizQuestions) {
         const correct = parseOptions(row.options).filter((o) => o && o.isCorrect === true);
         if (correct.length !== 1) continue;
         rows.push({ id: row.id, title: answerTitle(correct[0].text), aliases: Array.isArray(correct[0].aliases) ? correct[0].aliases : [] });
     }
+    return rows;
+}
+
+// 같은 퀴즈의 모든 정답 제목 — 채점기의 pool 인자(다른 정답과 같은 입력은 줄임말·부분 일치로 봐주지 않는다).
+export function poolTitles(quizQuestions) {
+    return answerRows(quizQuestions).map((r) => r.title);
+}
+
+// 같은 퀴즈의 다른 문제 정답(또는 그 문제의 기존 별칭)이 이 별칭을 인정하면 충돌이다. 자기 문제는 건너뛴다.
+export function aliasConflicts(alias, ownQuestionId, quizQuestions) {
+    const rows = answerRows(quizQuestions);
     const pool = rows.map((r) => r.title);
     for (const r of rows) {
         if (r.id === ownQuestionId) continue;

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import AnswerMatch from '../js/utils/answer-match.js';
 import {
-    ALIAS_LIMITS, answerTitle, cleanAlias, validateAliasText, aliasIsRedundant, aliasConflicts, mergeAliases, applyDisplaySuffix,
+    ALIAS_LIMITS, answerTitle, poolTitles, cleanAlias, validateAliasText, aliasIsRedundant, aliasConflicts, mergeAliases, applyDisplaySuffix,
 } from '../src/quality/alias.js';
 
 const opt = (id, text, isCorrect, extra = {}) => ({ id, text, isCorrect, ...extra });
@@ -103,4 +103,9 @@ test('applyDisplaySuffix is idempotent and refuses unsafe cases', () => {
     assert.throws(() => applyDisplaySuffix(answer, [opt('A', '다른 텍스트 - z', true), opt('B', 'x - y', false)], '안녕 디지몬'), /answer_option_mismatch/);
     assert.throws(() => applyDisplaySuffix(answer, [opt('A', answer, true)], '<b>x</b>'), /invalid_suffix/);
     assert.throws(() => applyDisplaySuffix(answer, [opt('A', answer, true)], '축구'), /invalid_suffix/);
+});
+
+test('poolTitles lists the correct title of every question that has exactly one correct option', () => {
+    const quiz = [q('q1', 'A - Butter-Fly'), q('q2', 'B - Dynamite'), { id: 'q3', answer: 'x', options: [opt('A', 'x', false)] }];
+    assert.deepStrictEqual(poolTitles(quiz), ['Butter-Fly', 'Dynamite']);
 });

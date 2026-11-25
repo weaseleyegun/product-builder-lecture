@@ -10,6 +10,7 @@ import { handleSitemap } from './helpers/sitemap.js';
 import { handlePlayStart } from './routes/play.js';
 import { handleThumbnail } from './routes/thumb.js';
 import { handleDrafts } from './routes/drafts.js';
+import { handleAliases } from './routes/aliases.js';
 import { handleDailyPick } from './routes/daily.js';
 import { handleBalanceGames, handleBalancePlay, handleBalanceVote, handleBalanceBuild, handleBalanceSummary, handleBalanceAdmin } from './routes/balance.js';
 
@@ -93,6 +94,9 @@ export default {
         }
         if (path === '/api/admin/drafts' || path.startsWith('/api/admin/drafts/')) {
             return handleDrafts(request, url, supabase, env);
+        }
+        if (path === '/api/admin/aliases/apply') {
+            return handleAliases(request, url, supabase, env);
         }
         if (path.startsWith('/api/admin/quiz/')) {
             if (method === 'PUT') return handleUpdateQuiz(request, url, supabase, env);
