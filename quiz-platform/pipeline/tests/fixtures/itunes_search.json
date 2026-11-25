@@ -1,0 +1,32 @@
+{
+ "resultCount": 3,
+ "results": [
+  {
+   "wrapperType": "track",
+   "kind": "music-video",
+   "artistName": "방탄소년단",
+   "trackName": "Dynamite",
+   "trackViewUrl": "https://music.apple.com/kr/music-video/dynamite/1626566821?uo=4",
+   "country": "KOR",
+   "primaryGenreName": "K-Pop"
+  },
+  {
+   "wrapperType": "track",
+   "kind": "music-video",
+   "artistName": "방탄소년단",
+   "trackName": "Dynamite (B-side)",
+   "trackViewUrl": "https://music.apple.com/kr/music-video/dynamite-b-side/1626560967?uo=4",
+   "country": "KOR",
+   "primaryGenreName": "K-Pop"
+  },
+  {
+   "wrapperType": "track",
+   "kind": "music-video",
+   "artistName": "지민",
+   "trackName": "Who",
+   "trackViewUrl": "https://music.apple.com/kr/music-video/who/1758804992?uo=4",
+   "country": "KOR",
+   "primaryGenreName": "K-Pop"
+  }
+ ]
+}

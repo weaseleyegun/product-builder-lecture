@@ -1,0 +1,78 @@
+"""캐시·속도 제한이 있는 HTTP 헬퍼. 오류 응답은 캐시하지 않고 `SourceUnavailable` 로 알린다(호출한 쪽이 강등 처리)."""
+import hashlib
+import json
+import time
+from pathlib import Path
+from typing import Any, Callable
+
+import httpx
+
+from ..config import UA
+
+# 소스별 최소 호출 간격(초). MusicBrainz 는 초당 1회 이하, iTunes 는 분당 약 20회가 한도.
+DEFAULT_MIN_INTERVAL = {"ko_wikipedia": 0.2, "musicbrainz": 1.1, "itunes_kr": 3.0, "youtube_ko": 2.0}
+
+
+class SourceUnavailable(Exception):
+    """이 소스를 지금 쓸 수 없다(차단·오류·형식 이상). 파이프라인은 이 소스 없이 계속한다."""
+
+    def __init__(self, source: str, detail: str = ""):
+        super().__init__(f"{source} unavailable" + (f": {detail}" if detail else ""))
+        self.source = source
+
+
+class Http:
+    def __init__(self, cache_dir: Path | None = None, min_interval: dict[str, float] | None = None,
+                 transport: httpx.BaseTransport | None = None, user_agent: str = UA,
+                 sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic):
+        self._client = httpx.Client(headers={"User-Agent": user_agent}, timeout=30.0,
+                                    transport=transport, follow_redirects=True)
+        self._cache_dir = Path(cache_dir) if cache_dir else None
+        self._min_interval = DEFAULT_MIN_INTERVAL if min_interval is None else min_interval
+        self._sleep = sleep
+        self._clock = clock
+        self._last: dict[str, float] = {}
+
+    def _cache_path(self, source: str, url: str, params: dict, headers: dict | None) -> Path | None:
+        if not self._cache_dir:
+            return None
+        raw = json.dumps([url, sorted((params or {}).items()), sorted((headers or {}).items())], ensure_ascii=False)
+        return self._cache_dir / source / (hashlib.sha1(raw.encode("utf-8")).hexdigest() + ".txt")
+
+    def _throttle(self, source: str) -> None:
+        interval = self._min_interval.get(source, 0.0)
+        last = self._last.get(source)
+        if last is not None and interval > 0:
+            wait = interval - (self._clock() - last)
+            if wait > 0:
+                self._sleep(wait)
+        self._last[source] = self._clock()
+
+    def _get(self, source: str, url: str, params: dict, headers: dict | None, parse: Callable[[str], Any]) -> Any:
+        path = self._cache_path(source, url, params, headers)
+        if path is not None and path.exists():
+            try:
+                return parse(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                pass  # 깨진 캐시는 무시하고 다시 받는다
+        self._throttle(source)
+        try:
+            r = self._client.get(url, params=params, headers=headers)
+        except httpx.TransportError as e:
+            raise SourceUnavailable(source, type(e).__name__) from e
+        if r.status_code >= 400:
+            raise SourceUnavailable(source, f"HTTP {r.status_code}")
+        try:
+            value = parse(r.text)
+        except ValueError as e:
+            raise SourceUnavailable(source, "unexpected response body") from e
+        if path is not None:  # 파싱까지 성공한 응답만 저장
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(r.text, encoding="utf-8")
+        return value
+
+    def get_json(self, source: str, url: str, params: dict, headers: dict | None = None) -> Any:
+        return self._get(source, url, params, headers, json.loads)
+
+    def get_text(self, source: str, url: str, params: dict, headers: dict | None = None) -> str:
+        return self._get(source, url, params, headers, str)

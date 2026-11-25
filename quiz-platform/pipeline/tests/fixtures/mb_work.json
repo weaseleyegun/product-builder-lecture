@@ -1,0 +1,42 @@
+{
+ "_note": "hand-written fixture following the MusicBrainz WS/2 work search JSON format (live capture returned 503)",
+ "created": "2026-11-25T00:00:00.000Z",
+ "count": 2,
+ "offset": 0,
+ "works": [
+  {
+   "id": "00000000-0000-0000-0000-000000000001",
+   "type": "Song",
+   "score": 100,
+   "title": "Für Elise",
+   "language": "zxx",
+   "aliases": [
+    {
+     "sort-name": "엘리제를 위하여",
+     "name": "엘리제를 위하여",
+     "locale": "ko",
+     "type": "Work name",
+     "primary": true,
+     "begin-date": null,
+     "end-date": null
+    },
+    {
+     "sort-name": "Bagatelle No. 25 in A minor",
+     "name": "Bagatelle No. 25 in A minor",
+     "locale": null,
+     "type": "Work name",
+     "primary": null,
+     "begin-date": null,
+     "end-date": null
+    }
+   ]
+  },
+  {
+   "id": "00000000-0000-0000-0000-000000000002",
+   "type": "Song",
+   "score": 55,
+   "title": "Elise",
+   "language": "eng"
+  }
+ ]
+}

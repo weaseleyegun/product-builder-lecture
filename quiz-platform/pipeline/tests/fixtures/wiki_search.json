@@ -1,0 +1,41 @@
+{
+ "_note": "hand-written fixture following the MediaWiki Action API format (live capture was blocked by Wikimedia robot policy 403)",
+ "batchcomplete": "",
+ "query": {
+  "pages": {
+   "1001": {
+    "pageid": 1001,
+    "ns": 0,
+    "title": "엘리제를 위하여",
+    "index": 1,
+    "extract": "《엘리제를 위하여》는 루트비히 판 베토벤이 작곡한 피아노 독주곡이다. 독일어 원제는 «Für Elise»이다.",
+    "redirects": [
+     {
+      "pageid": 1002,
+      "ns": 0,
+      "title": "포 엘리제"
+     },
+     {
+      "pageid": 1003,
+      "ns": 0,
+      "title": "Für Elise"
+     }
+    ]
+   },
+   "1004": {
+    "pageid": 1004,
+    "ns": 0,
+    "title": "루트비히 판 베토벤",
+    "index": 2,
+    "extract": "루트비히 판 베토벤은 독일의 작곡가이자 피아니스트이다."
+   },
+   "1005": {
+    "pageid": 1005,
+    "ns": 0,
+    "title": "베토벤의 피아노 소나타",
+    "index": 3,
+    "extract": ""
+   }
+  }
+ }
+}
