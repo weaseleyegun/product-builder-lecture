@@ -48,7 +48,8 @@ class Http:
                 self._sleep(wait)
         self._last[source] = self._clock()
 
-    def _get(self, source: str, url: str, params: dict, headers: dict | None, parse: Callable[[str], Any]) -> Any:
+    def _get(self, source: str, url: str, params: dict, headers: dict | None, parse: Callable[[str], Any],
+             extract: Callable[[str], str] | None = None) -> Any:
         path = self._cache_path(source, url, params, headers)
         if path is not None and path.exists():
             try:
@@ -63,16 +64,19 @@ class Http:
         if r.status_code >= 400:
             raise SourceUnavailable(source, f"HTTP {r.status_code}")
         try:
-            value = parse(r.text)
+            body = extract(r.text) if extract else r.text   # 큰 응답은 필요한 부분만 추려 캐시한다
+            value = parse(body)
         except ValueError as e:
             raise SourceUnavailable(source, "unexpected response body") from e
-        if path is not None:  # 파싱까지 성공한 응답만 저장
+        if path is not None:  # 추출·파싱까지 성공한 응답만 저장
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(r.text, encoding="utf-8")
+            path.write_text(body, encoding="utf-8")
         return value
 
-    def get_json(self, source: str, url: str, params: dict, headers: dict | None = None) -> Any:
-        return self._get(source, url, params, headers, json.loads)
+    def get_json(self, source: str, url: str, params: dict, headers: dict | None = None,
+                 extract: Callable[[str], str] | None = None) -> Any:
+        return self._get(source, url, params, headers, json.loads, extract)
 
-    def get_text(self, source: str, url: str, params: dict, headers: dict | None = None) -> str:
-        return self._get(source, url, params, headers, str)
+    def get_text(self, source: str, url: str, params: dict, headers: dict | None = None,
+                 extract: Callable[[str], str] | None = None) -> str:
+        return self._get(source, url, params, headers, str, extract)
