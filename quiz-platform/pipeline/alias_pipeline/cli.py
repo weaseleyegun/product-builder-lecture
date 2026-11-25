@@ -59,7 +59,24 @@ def main(argv: list[str] | None = None) -> int:
     p_enr.add_argument("--priority-max", type=int, default=2, choices=[0, 1, 2])
     p_enr.add_argument("--out", default=None, help="출력 폴더(이름은 [A-Za-z0-9_-] 6~64자)")
     p_enr.add_argument("--no-resume", action="store_true")
+
+    p_gd = sub.add_parser("golden-draft", help="골든셋 초안(라벨 없음)을 대상 곡에서 뽑는다 — 라벨은 사람이 채운다")
+    p_gd.add_argument("--targets", default=str(REPO / "docs" / "private" / "alias_targets.json"))
+    p_gd.add_argument("--n", type=int, default=50)
+    p_gd.add_argument("--seed", type=int, default=7)
+    p_gd.add_argument("--out", default=str(REPO / "pipeline" / "golden" / "golden_draft.json"))
     args = parser.parse_args(argv)
+
+    if args.cmd == "golden-draft":
+        import json
+        from .eval.golden import sample_golden_candidates
+        from .pipeline import load_targets
+        draft = sample_golden_candidates(load_targets(Path(args.targets)), args.n, args.seed)
+        out = Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(draft, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"골든셋 초안 {len(draft)}곡 → {out} (accept·reject 를 채워 golden_set.json 으로 옮기세요)")
+        return 0
 
     if args.cmd == "ping":
         from .llm.ollama import OllamaClient

@@ -43,7 +43,7 @@ def _is_unavailable(r: EnrichResult) -> bool:
     return bool(r.error) and r.error.startswith("LLMUnavailable")
 
 
-def _read_results(path: Path) -> list[EnrichResult]:
+def read_results(path: Path) -> list[EnrichResult]:
     if not path.exists():
         return []
     return [EnrichResult.model_validate_json(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
@@ -62,7 +62,7 @@ def run_enrich(targets: list[Song], llm: LLMClient, http: Http, out_dir: Path, *
     results_path = out_dir / "results.jsonl"
     if not resume and results_path.exists():
         results_path.unlink()
-    results = _read_results(results_path)
+    results = read_results(results_path)
     done = {r.song.key for r in results}
     known_titles = {norm(s.title): s.key for s in targets}
 
