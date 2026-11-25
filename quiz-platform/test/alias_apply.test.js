@@ -1,0 +1,88 @@
+import test from 'node:test';
+import assert from 'node:assert';
+import { buildItems, chunk, rollbackSql, parseArgs, tallyResults } from '../scripts/lib/alias_apply.mjs';
+
+const song = (key, qids) => ({ key, artist: 'A', title: 'T', priority: 2, questions: qids.map((id) => ({ id, quiz_id: 'z1' })) });
+const alias = (text, grade, sources = ['ko_wikipedia'], yt = 2) => ({ text, grade, sources, yt_hits: yt, warnings: [] });
+const result = (key, qids, aliases, extra = {}) => ({ song: song(key, qids), model: 'qwen3:8b', aliases, dropped: [], display: null, error: null, ...extra });
+
+test('buildItems takes HIGH only by default and one item per question', () => {
+    const items = buildItems([result('a|b', ['q1', 'q2'], [alias('안녕 디지몬', 'HIGH'), alias('디지몬 오프닝', 'LOW')])]);
+    assert.deepStrictEqual(items.map((i) => [i.question_id, i.kind, i.aliases]), [['q1', 'aliases', ['안녕 디지몬']], ['q2', 'aliases', ['안녕 디지몬']]]);
+    assert.ok(items.every((i) => typeof i.evidence_summary === 'string' && i.evidence_summary.length <= 500));
+});
+
+test('buildItems includes approved LOW aliases only (approve:true, matched by song_key + normalized alias)', () => {
+    const r = result('a|b', ['q1'], [alias('안녕 디지몬', 'HIGH'), alias('디지몬 오프닝', 'LOW'), alias('기타 별칭', 'LOW')]);
+    const approvals = [
+        { song_key: 'a|b', alias: '디지몬오프닝', approve: true },     // 정규화 후 같음 → 승인
+        { song_key: 'a|b', alias: '기타 별칭', approve: false },        // 거절
+        { song_key: 'other|key', alias: '기타 별칭', approve: true },   // 다른 곡 → 무시
+    ];
+    const items = buildItems([r], approvals);
+    assert.deepStrictEqual(items[0].aliases, ['안녕 디지몬', '디지몬 오프닝']);
+});
+
+test('buildItems emits display items only when approved, after the alias items', () => {
+    const r = result('a|b', ['q1'], [alias('안녕 디지몬', 'HIGH')], { display: { text: '안녕 디지몬', sources: ['itunes_kr'] } });
+    assert.deepStrictEqual(buildItems([r]).map((i) => i.kind), ['aliases']);
+    assert.deepStrictEqual(buildItems([r], [{ song_key: 'a|b', display: '안녕 디지몬', approve: false }]).map((i) => i.kind), ['aliases']);
+    const items = buildItems([r], [{ song_key: 'a|b', display: '안녕디지몬', approve: true }]);
+    assert.deepStrictEqual(items.map((i) => i.kind), ['aliases', 'display']);
+    assert.strictEqual(items[1].suffix, '안녕 디지몬');
+});
+
+test('buildItems skips songs with errors or nothing to apply', () => {
+    const items = buildItems([result('a|b', ['q1'], [alias('x별칭', 'HIGH')], { error: 'LLMFormatError: x' }), result('c|d', ['q2'], [alias('낮은 별칭', 'LOW')])]);
+    assert.deepStrictEqual(items, []);
+});
+
+test('chunk splits into pieces of at most n (default 40 keeps a request under the free-plan subrequest limit)', () => {
+    assert.deepStrictEqual(chunk([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]]);
+    assert.strictEqual(chunk(Array.from({ length: 100 }, (_, i) => i)).length, 3);
+    assert.deepStrictEqual(chunk([]), []);
+});
+
+test('rollbackSql is newest-first, guarded by the current options, and escapes quotes', () => {
+    const rows = [
+        { question_id: 'q1', kind: 'aliases', created_at: '2026-11-25T10:00:00Z', prev_answer: "Rock'n Roll", new_answer: "Rock'n Roll", prev_options: [{ id: 'A', text: "Rock'n Roll", isCorrect: true }], new_options: [{ id: 'A', text: "Rock'n Roll", isCorrect: true, aliases: ['록앤롤'] }] },
+        { question_id: 'q1', kind: 'display', created_at: '2026-11-25T11:00:00Z', prev_answer: "Rock'n Roll", new_answer: "Rock'n Roll (록앤롤)", prev_options: [{ id: 'A', text: "Rock'n Roll", isCorrect: true, aliases: ['록앤롤'] }], new_options: [{ id: 'A', text: "Rock'n Roll (록앤롤)", isCorrect: true, aliases: ['록앤롤'] }] },
+    ];
+    const sql = rollbackSql(rows);
+    const stmts = sql.split('\n').filter((l) => l.startsWith('update '));
+    assert.strictEqual(stmts.length, 2);
+    assert.ok(stmts[0].includes("answer = 'Rock''n Roll'"), 'newest (display) change first, restoring answer');
+    assert.ok(stmts[0].includes("and options = '") && stmts[0].includes("::jsonb;"), 'guarded by the options the change produced');
+    assert.ok(!stmts[1].includes('answer ='), 'aliases change restores options only');
+    assert.ok(stmts[0].includes("Rock''n Roll (록앤롤)") && stmts[0].includes("where id = 'q1'"));
+});
+
+test('rollbackSql with no rows explains there is nothing to undo', () => {
+    assert.match(rollbackSql([]), /되돌릴 기록이 없습니다/);
+});
+
+test('parseArgs: dry-run is the default; --apply writes; --live targets production; --chunk overrides', () => {
+    assert.deepStrictEqual(parseArgs(['runs/20261125-143012-qwen3-8b']), {
+        mode: 'apply', runDir: 'runs/20261125-143012-qwen3-8b', approve: null, api: 'http://127.0.0.1:8787', apply: false, chunkSize: 40,
+    });
+    const a = parseArgs(['runs/x', '--apply', '--live', '--approve', 'a.json', '--chunk', '10']);
+    assert.deepStrictEqual([a.apply, a.api, a.approve, a.chunkSize], [true, 'https://quiz-rank.com', 'a.json', 10]);
+    assert.strictEqual(parseArgs(['runs/x', '--api', 'http://localhost:9999']).api, 'http://localhost:9999');
+});
+
+test('parseArgs: rollback mode and invalid usage', () => {
+    assert.deepStrictEqual(parseArgs(['--rollback-sql', 'batch-20261125-01']), { mode: 'rollback', batchId: 'batch-20261125-01' });
+    assert.throws(() => parseArgs([]), /run_dir/);
+    assert.throws(() => parseArgs(['runs/x', '--chunk', '0']), /chunk/);
+    assert.throws(() => parseArgs(['runs/x', '--bogus']), /--bogus/);
+    assert.throws(() => parseArgs(['--rollback-sql', 'a:b']), /batch_id/);
+});
+
+test('tallyResults counts statuses and skip/error reasons across chunks without exposing alias text', () => {
+    const t = tallyResults([
+        [{ status: 'applied' }, { status: 'unchanged', skipped: [{ alias: '비밀 별칭', reason: 'redundant' }] }],
+        [{ status: 'rejected', errors: ['conflict_with_other_answer'] }, { status: 'applied', skipped: [{ alias: 'x', reason: 'generic_word' }] }],
+    ]);
+    assert.deepStrictEqual(t.statuses, { applied: 2, unchanged: 1, rejected: 1 });
+    assert.deepStrictEqual(t.reasons, { redundant: 1, conflict_with_other_answer: 1, generic_word: 1 });
+});
