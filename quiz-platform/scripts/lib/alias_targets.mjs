@@ -1,0 +1,56 @@
+// scripts/lib/alias_targets.mjs - 별칭 보강 대상 곡을 고르는 순수 함수들 (DB 접근 없음).
+// 정답은 "가수 - 곡명" 형식이다. 같은 곡이 여러 퀴즈에 있으므로 (가수, 곡명) 단위로 묶어 한 번만 처리한다.
+import AnswerMatch from '../../js/utils/answer-match.js';
+
+const HANGUL = /[가-힣]/;
+const KANA_OR_HAN = /\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Han}/u;
+
+// "가수 - 곡명" → { artist, title }. 첫 " - " 에서 나눈다(곡명에 " - " 가 더 있어도 곡명에 남는다). 구분자가 없으면 null(연도 정답 등).
+export function parseAnswer(answer) {
+    const s = String(answer == null ? '' : answer).trim();
+    const i = s.indexOf(' - ');
+    if (i <= 0) return null;
+    const artist = s.slice(0, i).trim();
+    const title = s.slice(i + 3).trim();
+    return artist && title ? { artist, title } : null;
+}
+
+// 한국 통용명 별칭이 가장 필요한 순서: 0 제목에 가나·한자 / 1 가수·곡명 모두 한글 아님 / 2 한쪽만 한글 / null 둘 다 한글(대상 아님)
+export function scriptPriority(artist, title) {
+    if (KANA_OR_HAN.test(title)) return 0;
+    const a = HANGUL.test(artist);
+    const t = HANGUL.test(title);
+    if (!a && !t) return 1;
+    if (a && t) return null;
+    return 2;
+}
+
+function parseOptions(options) {
+    if (Array.isArray(options)) return options;
+    if (typeof options === 'string') {
+        try { const v = JSON.parse(options); return Array.isArray(v) ? v : []; } catch { return []; }
+    }
+    return [];
+}
+
+// 정답 보기에 이미 비어 있지 않은 aliases 가 있으면 이미 처리한 문제다.
+function hasAliases(options) {
+    const correct = parseOptions(options).find((o) => o && o.isCorrect === true);
+    return !!(correct && Array.isArray(correct.aliases) && correct.aliases.length > 0);
+}
+
+// rows: [{ id, quiz_id, answer, options? }] → Song[] ({ key, artist, title, priority, questions:[{id,quiz_id}] }), priority → key 순
+export function groupSongs(rows) {
+    const map = new Map();
+    for (const r of rows) {
+        const parsed = parseAnswer(r.answer);
+        if (!parsed) continue;
+        if (hasAliases(r.options)) continue;
+        const priority = scriptPriority(parsed.artist, parsed.title);
+        if (priority === null) continue;
+        const key = `${AnswerMatch.normalize(parsed.artist)}|${AnswerMatch.normalize(parsed.title)}`;
+        if (!map.has(key)) map.set(key, { key, artist: parsed.artist, title: parsed.title, priority, questions: [] });
+        map.get(key).questions.push({ id: r.id, quiz_id: r.quiz_id });
+    }
+    return [...map.values()].sort((a, b) => a.priority - b.priority || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+}
