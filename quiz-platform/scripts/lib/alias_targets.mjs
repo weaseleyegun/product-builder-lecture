@@ -39,6 +39,18 @@ function hasAliases(options) {
     return !!(correct && Array.isArray(correct.aliases) && correct.aliases.length > 0);
 }
 
+// 모든 정답 제목(한글 곡·이미 처리한 곡 포함)을 정규화한 제목 → 곡 키로 색인한다. 파이프라인이 '다른 곡 제목과 같은 별칭'을 경고하는 데 쓴다.
+export function knownTitles(rows) {
+    const out = {};
+    for (const r of rows) {
+        const p = parseAnswer(r.answer);
+        if (!p) continue;
+        const title = AnswerMatch.normalize(p.title);
+        if (title && !(title in out)) out[title] = `${AnswerMatch.normalize(p.artist)}|${title}`;
+    }
+    return out;
+}
+
 // rows: [{ id, quiz_id, answer, options? }] → Song[] ({ key, artist, title, priority, questions:[{id,quiz_id}] }), priority → key 순
 export function groupSongs(rows) {
     const map = new Map();

@@ -72,12 +72,19 @@ export function poolTitles(quizQuestions) {
     return answerRows(quizQuestions).map((r) => r.title);
 }
 
-// 같은 퀴즈의 다른 문제 정답(또는 그 문제의 기존 별칭)이 이 별칭을 인정하면 충돌이다. 자기 문제는 건너뛴다.
+// 괄호를 뺀 소문자·무공백 표기: 채점기의 pool 규칙에서 '같은 정답'을 가르는 키(plainKey)와 같다.
+const plainKey = (s) => String(s == null ? '' : s).replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').toLowerCase().replace(/\s+/g, '');
+
+// 같은 퀴즈의 다른 문제 정답(또는 그 문제의 기존 별칭)이 이 별칭을 인정하면 충돌이다. 자기 문제와,
+// 자기와 같은 곡이 한 퀴즈에 두 번 나온 다른 문제는 '다른 정답'이 아니므로 건너뛴다.
 export function aliasConflicts(alias, ownQuestionId, quizQuestions) {
     const rows = answerRows(quizQuestions);
     const pool = rows.map((r) => r.title);
+    const own = rows.find((r) => r.id === ownQuestionId);
+    const ownKey = own ? plainKey(own.title) : null;
     for (const r of rows) {
         if (r.id === ownQuestionId) continue;
+        if (ownKey && plainKey(r.title) === ownKey) continue;
         if (AnswerMatch.isCorrect(alias, r.title, r.aliases, pool)) return { conflict: true, with: r.title };
     }
     return { conflict: false };

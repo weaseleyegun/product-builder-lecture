@@ -109,3 +109,9 @@ test('poolTitles lists the correct title of every question that has exactly one 
     const quiz = [q('q1', 'A - Butter-Fly'), q('q2', 'B - Dynamite'), { id: 'q3', answer: 'x', options: [opt('A', 'x', false)] }];
     assert.deepStrictEqual(poolTitles(quiz), ['Butter-Fly', 'Dynamite']);
 });
+
+test('aliasConflicts ignores a duplicate of the same song in the quiz (I7)', () => {
+    const quiz = [q('q1', 'A - Butter-Fly', ['안녕 디지몬']), q('q2', 'A - Butter-Fly'), q('q3', 'B - Dynamite')];
+    assert.strictEqual(aliasConflicts('안녕 디지몬', 'q2', quiz).conflict, false);      // q1 은 같은 곡이라 '다른 정답'이 아니다
+    assert.strictEqual(aliasConflicts('다이너마이트', 'q2', quiz).conflict, true);       // 진짜 다른 곡과의 충돌은 그대로 잡는다
+});

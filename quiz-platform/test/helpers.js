@@ -8,7 +8,9 @@
 //   insertErrors   : { table: { message } } 해당 테이블 insert를 실패시킴
 //   updateErrors   : { table: { message } } 해당 테이블 update를 실패시킴
 // 반환: { client, log, updates, inserts }
-export function makeFake({ rows = {}, rpc = {}, user, insertReturns = {}, insertErrors = {}, updateErrors = {} } = {}) {
+//   sliceRange     : true 면 .range(a, b) 가 실제로 그 구간만 돌려준다(기본은 기록만 하고 전체를 돌려줌)
+//   maxRows        : PostgREST 의 max_rows 처럼 한 번에 돌려주는 행 수를 이 값으로 자른다(페이징 없이 읽으면 일부만 온다)
+export function makeFake({ rows = {}, rpc = {}, user, insertReturns = {}, insertErrors = {}, updateErrors = {}, sliceRange = false, maxRows = 0 } = {}) {
     const log = [];
     const updates = [];
     const inserts = [];
@@ -26,7 +28,7 @@ export function makeFake({ rows = {}, rpc = {}, user, insertReturns = {}, insert
             in(c, vals) { ops.push(['in', c, vals]); log.push(`${table}.in:${c}`); return q; },
             order(c) { log.push(`${table}.order:${c}`); return q; },
             limit(n) { log.push(`${table}.limit:${n}`); return q; },
-            range(a, b) { log.push(`${table}.range:${a}-${b}`); return q; },
+            range(a, b) { ops.push(['range', a, b]); log.push(`${table}.range:${a}-${b}`); return q; },
             update(payload) { mode = 'update'; updates.push({ table, payload }); log.push(`${table}.update`); return q; },
             insert(payload) { mode = 'insert'; inserts.push({ table, payload }); log.push(`${table}.insert`); return q; },
             single() { const r = result(); return Promise.resolve(r.data.length ? { data: r.data[0], error: null } : { data: null, error: { message: 'not found', code: 'PGRST116' } }); },
@@ -46,6 +48,9 @@ export function makeFake({ rows = {}, rpc = {}, user, insertReturns = {}, insert
                 if (op === 'eq') data = data.filter((r) => r[c] === v);
                 if (op === 'neq') data = data.filter((r) => r[c] !== v);
             }
+            const rg = ops.find((o) => o[0] === 'range');
+            if (sliceRange && rg) data = data.slice(rg[1], rg[2] + 1);
+            if (maxRows) data = data.slice(0, maxRows);
             return { data, error: null };
         }
         return q;

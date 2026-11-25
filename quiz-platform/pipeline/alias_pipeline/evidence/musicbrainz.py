@@ -21,7 +21,7 @@ def fetch_musicbrainz(song: Song, http: Http) -> list[EvidenceItem]:
             text += f"; 별칭: {', '.join(names)}"
         items.append(EvidenceItem(id=f"mb:{len(items) + 1}", source=SOURCE,
                                   url=f"https://musicbrainz.org/work/{work['id']}" if work.get("id") else None,
-                                  text=clip(text)))
+                                  text=clip(text), names=[work["title"], *[a["name"] for a in work.get("aliases", []) if a.get("name")]]))
         if len(items) >= MAX_ITEMS:
             break
     return items

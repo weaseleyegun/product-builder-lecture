@@ -4,7 +4,9 @@
 --  - question_id 에 FK 를 두지 않는다: 문제가 지워져도 감사 기록은 남아야 한다.
 -- 되돌리기: drop table if exists alias_changes;
 
+-- seq: 삽입 순서. 한 요청의 일괄 insert 는 created_at(now())이 모두 같아 시각으로는 순서를 알 수 없으므로, 롤백 SQL 은 seq 내림차순으로 만든다.
 create table if not exists alias_changes (
+  seq bigint generated always as identity,
   id uuid primary key default gen_random_uuid(),
   batch_id text not null,
   question_id uuid not null,

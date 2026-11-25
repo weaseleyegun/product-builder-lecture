@@ -105,3 +105,9 @@ def test_collect_treats_an_unexpected_parser_error_as_unavailable():
 
     items, unavailable = collect_evidence(SONG, http_with(router()), fetchers=[("ko_wikipedia", broken), ("itunes_kr", ok)])
     assert unavailable == ["ko_wikipedia"] and [i.id for i in items] == ["x:1"]
+
+
+def test_youtube_names_exclude_the_channel_and_group_by_channel():
+    items = fetch_youtube(SONG, http_with(lambda req: httpx.Response(200, text=YT_HTML)))
+    assert items[0].names == ["엘리제를 위하여 - 베토벤 (Für Elise)"] and items[0].group == "클래식 라이브러리"
+    assert items[1].names == ["베토벤 엘리제를 위하여 피아노"] and items[1].group == "피아노TV"

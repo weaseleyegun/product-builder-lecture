@@ -17,7 +17,7 @@ test('only admin select and insert policies exist (no update/delete/all)', () =>
 });
 
 test('the log keeps the previous options and answer so a batch can be rolled back', () => {
-    for (const col of ['batch_id text not null', 'question_id uuid not null', 'prev_options jsonb not null', 'new_options jsonb not null', 'prev_answer text', 'new_answer text']) {
+    for (const col of ['seq bigint generated always as identity', 'batch_id text not null', 'question_id uuid not null', 'prev_options jsonb not null', 'new_options jsonb not null', 'prev_answer text', 'new_answer text']) {
         assert.ok(sql.includes(col), `missing column: ${col}`);
     }
     assert.match(sql, /kind text not null check \(kind in \('aliases', ?'display'\)\)/);

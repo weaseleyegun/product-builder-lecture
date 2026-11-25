@@ -7,7 +7,8 @@
 // 항목 단위로 처리한다(일부가 거절돼도 200). 서버가 다시 검증한다: 문자·길이·일반어·차단어, 이미 인정되는 별칭(redundant), 같은 퀴즈 다른 정답과의 충돌,
 // 문제당 상한. 반영 전에 이전 answer/options 를 alias_changes 에 남기므로(배치 단위 롤백) 로그가 실패하면 아무것도 바꾸지 않는다.
 //
-// Cloudflare 서브요청 한도(무료 플랜 요청당 50회)를 아끼려고 DB 호출을 묶는다: 읽기 2번(문제들, 같은 퀴즈 문제들) + 로그 일괄 insert 1번 + 바뀐 문제마다 update 1번.
+// Cloudflare 서브요청 한도(무료 플랜 요청당 50회)를 아끼려고 DB 호출을 묶는다: 읽기 1번(문제들) + 같은 퀴즈 문제 페이지 읽기(최대 10페이지) + 로그 일괄 insert 1번 + 바뀐 문제마다 update 1번.
+// 같은 퀴즈 문제를 다 읽지 못하면(상한 초과·대상 행 누락) 충돌 검사를 믿을 수 없으므로 쓰지 않고 'incomplete_quiz' 로 거절한다.
 // 모든 요청은 Authorization: Bearer <관리자 JWT> 가 필요하고, DB 작업은 같은 JWT 클라이언트로 하므로 RLS 가 그 관리자 권한으로 적용된다.
 
 import { createClient } from '@supabase/supabase-js';
@@ -54,8 +55,10 @@ function planItem(item, quizRows, dryRun) {
 
     const quiz = quizRows.byQuestion.get(qid);
     if (!quiz) return { result: { ...base, status: 'not_found' } };
+    // 같은 퀴즈 문제를 다 읽지 못했거나 대상 행이 그 안에 없으면 충돌 검사를 믿을 수 없다 → 아무것도 쓰지 않고 거절한다(fail closed)
     const rows = quizRows.byQuiz.get(quiz.quiz_id);
-    const cur = rows.find((r) => r.id === qid);
+    const cur = rows && rows.find((r) => r.id === qid);
+    if (quizRows.truncated || !cur) return reject('incomplete_quiz');
 
     if (item.kind === 'aliases') {
         const pool = poolTitles(rows);
@@ -79,10 +82,10 @@ function planItem(item, quizRows, dryRun) {
             return { result: { ...base, status: 'unchanged', ...(skipped.length ? { skipped } : {}) } };
         }
         const extra = skipped.length ? { skipped } : {};
-        if (dryRun) return { result: { ...base, status: 'dry_run_ok', added: merged.added, ...extra } };
         const change = { row: cur, kind: 'aliases', prevAnswer: cur.answer, prevOptions: cur.options, newAnswer: cur.answer, newOptions: merged.options, evidence };
-        cur.options = merged.options;   // 같은 배치의 뒤 항목이 이 결과를 보고 충돌을 검사한다
-        return { result: { ...base, status: 'applied', added: merged.added, ...extra }, change };
+        // dry-run 에서도 메모리 상태를 갱신한다: 같은 배치의 뒤 항목이 앞 항목 결과를 보고 충돌을 검사해야 dry-run 이 apply 를 그대로 예고한다
+        cur.options = merged.options;
+        return { result: { ...base, status: dryRun ? 'dry_run_ok' : 'applied', added: merged.added, ...extra }, change };
     }
 
     // display: 괄호 안 이름도 채점기가 정답 표기로 인정하므로 suffix 도 별칭과 같은 충돌 검사를 받는다.
@@ -92,30 +95,41 @@ function planItem(item, quizRows, dryRun) {
     let r;
     try { r = applyDisplaySuffix(cur.answer, cur.options, suffix); } catch (e) { return reject(codeOf(e)); }
     if (!r.changed) return { result: { ...base, status: 'unchanged' } };
-    if (dryRun) return { result: { ...base, status: 'dry_run_ok', answer: r.answer } };
     const change = { row: cur, kind: 'display', prevAnswer: cur.answer, prevOptions: cur.options, newAnswer: r.answer, newOptions: r.options, evidence };
     cur.answer = r.answer;
     cur.options = r.options;
-    return { result: { ...base, status: 'applied', answer: r.answer }, change };
+    return { result: { ...base, status: dryRun ? 'dry_run_ok' : 'applied', answer: r.answer }, change };
 }
 
-async function loadRows(db, items) {
+const DEFAULT_PAGE_SIZE = 1000;   // PostgREST max_rows 기본값과 같다
+const DEFAULT_MAX_PAGES = 10;     // 한 요청이 읽는 페이지 수 상한(서브요청 한도를 지키기 위해)
+
+// 같은 퀴즈의 모든 문제를 페이지로 읽는다. 한 번에 다 오지 않는데(max_rows) 페이징 없이 읽으면 일부만 보고 충돌 검사를 통과시킨다.
+// 상한(maxPages)까지 읽고도 더 남았으면 truncated 로 표시하고, 그 요청의 모든 항목은 거절된다(fail closed).
+async function loadRows(db, items, { pageSize, maxPages }) {
     const ids = uniq(items.filter((it) => it && typeof it.question_id === 'string' && UUID_RE.test(it.question_id)).map((it) => it.question_id));
     const byQuestion = new Map();
     const byQuiz = new Map();
-    if (!ids.length) return { byQuestion, byQuiz };
+    const out = { byQuestion, byQuiz, truncated: false };
+    if (!ids.length) return out;
     const first = await db.from('quiz_questions').select('id, quiz_id, answer, options, video_id').in('id', ids);
     if (first.error) throw new Error(`db_error: ${first.error.message}`);
     const quizIds = uniq((first.data || []).map((r) => r.quiz_id));
     for (const r of first.data || []) byQuestion.set(r.id, { quiz_id: r.quiz_id });
-    if (!quizIds.length) return { byQuestion, byQuiz };
-    const all = await db.from('quiz_questions').select('id, quiz_id, answer, options').in('quiz_id', quizIds);
-    if (all.error) throw new Error(`db_error: ${all.error.message}`);
-    for (const r of all.data || []) {
-        if (!byQuiz.has(r.quiz_id)) byQuiz.set(r.quiz_id, []);
-        byQuiz.get(r.quiz_id).push({ id: r.id, quiz_id: r.quiz_id, answer: r.answer, options: r.options });   // 작업용 복사본(메모리에서 갱신)
+    if (!quizIds.length) return out;
+    for (let page = 0, from = 0; ; page++, from += pageSize) {
+        const res = await db.from('quiz_questions').select('id, quiz_id, answer, options').in('quiz_id', quizIds)
+            .order('quiz_id', { ascending: true }).order('id', { ascending: true }).range(from, from + pageSize - 1);
+        if (res.error) throw new Error(`db_error: ${res.error.message}`);
+        const data = res.data || [];
+        for (const r of data) {
+            if (!byQuiz.has(r.quiz_id)) byQuiz.set(r.quiz_id, []);
+            byQuiz.get(r.quiz_id).push({ id: r.id, quiz_id: r.quiz_id, answer: r.answer, options: r.options });   // 작업용 복사본(메모리에서 갱신)
+        }
+        if (data.length < pageSize) break;                        // 마지막 페이지
+        if (page + 1 >= maxPages) { out.truncated = true; break; }  // 더 남았는데 상한에 닿았다
     }
-    return { byQuestion, byQuiz };
+    return out;
 }
 
 export async function handleAliases(request, url, supabase, env, deps = {}) {
@@ -141,14 +155,21 @@ export async function handleAliases(request, url, supabase, env, deps = {}) {
     const db = makeDb(auth.token);
 
     let quizRows;
-    try { quizRows = await loadRows(db, body.items); } catch (e) { return errorResponse(String(e.message || 'DB read failed'), 500); }
+    try {
+        quizRows = await loadRows(db, body.items, { pageSize: deps.pageSize || DEFAULT_PAGE_SIZE, maxPages: deps.maxPages || DEFAULT_MAX_PAGES });
+    } catch (e) { return errorResponse(String(e.message || 'DB read failed'), 500); }
 
     // 1) 판정(메모리) 2) 로그를 한 번에 insert(실패하면 아무것도 바꾸지 않음) 3) 바뀐 문제마다 update
-    const planned = body.items.map((it) => planItem(it, quizRows, dryRun));
+    //    항목 하나의 예기치 못한 오류가 요청 전체를 500 으로 만들지 않게 그 항목만 거절한다.
+    const planned = body.items.map((it) => {
+        try { return planItem(it, quizRows, dryRun); } catch {
+            return { result: { question_id: it && typeof it.question_id === 'string' ? it.question_id : null, status: 'rejected', errors: ['internal_error'] } };
+        }
+    });
     const results = planned.map((p) => p.result);
-    const changes = planned.map((p, i) => ({ ...p.change, index: i })).filter((c) => c.row);
+    const changes = dryRun ? [] : planned.map((p, i) => ({ ...p.change, index: i })).filter((c) => c.row);
 
-    if (!dryRun && changes.length) {
+    if (changes.length) {
         const log = await db.from('alias_changes').insert(changes.map((c) => ({
             batch_id: body.batch_id, question_id: c.row.id, kind: c.kind,
             prev_answer: c.prevAnswer, prev_options: c.prevOptions, new_answer: c.newAnswer, new_options: c.newOptions,

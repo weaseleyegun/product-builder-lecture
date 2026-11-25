@@ -1,4 +1,4 @@
-"""명령줄 진입점: `python -m alias_pipeline.cli <ping|enrich> ...` (golden-draft 는 Task 9 에서 추가)."""
+"""명령줄 진입점: `python -m alias_pipeline.cli <ping|enrich|golden-draft> ...`"""
 import argparse
 import os
 import re
@@ -19,6 +19,13 @@ def ping_command(client: LLMClient) -> dict:
     tps = round(m.completion_tokens / m.latency_s, 2) if m.latency_s > 0 else 0.0
     return {"ok": data.get("ok") is True, "model": m.model, "latency_s": m.latency_s,
             "completion_tokens": m.completion_tokens, "tokens_per_s": tps, "retries": m.retries}
+
+
+def ensure_utf8_output() -> None:
+    """출력이 파이프·파일로 리다이렉트되면 Windows 파이썬은 cp949 로 쓰다가 일본어·한자 곡명에서 UnicodeEncodeError 로 죽는다."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
 
 
 def batch_id_ok(name: str) -> bool:
@@ -59,6 +66,7 @@ def main(argv: list[str] | None = None) -> int:
     p_enr.add_argument("--priority-max", type=int, default=2, choices=[0, 1, 2])
     p_enr.add_argument("--out", default=None, help="출력 폴더(이름은 [A-Za-z0-9_-] 6~64자)")
     p_enr.add_argument("--no-resume", action="store_true")
+    p_enr.add_argument("--retry-errors", action="store_true", help="이어하기에서 오류가 났거나 근거 소스를 못 쓴 곡도 다시 처리")
 
     p_gd = sub.add_parser("golden-draft", help="골든셋 초안(라벨 없음)을 대상 곡에서 뽑는다 — 라벨은 사람이 채운다")
     p_gd.add_argument("--targets", default=str(REPO / "docs" / "private" / "alias_targets.json"))
@@ -66,6 +74,7 @@ def main(argv: list[str] | None = None) -> int:
     p_gd.add_argument("--seed", type=int, default=7)
     p_gd.add_argument("--out", default=str(REPO / "pipeline" / "golden" / "golden_draft.json"))
     args = parser.parse_args(argv)
+    ensure_utf8_output()
 
     if args.cmd == "golden-draft":
         import json
@@ -91,14 +100,15 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "enrich":
         from .evidence.http import Http
-        from .pipeline import load_targets, run_enrich
+        from .pipeline import load_known_titles, load_targets, run_enrich
         out = Path(args.out) if args.out else default_out_dir(args.model, RUNS_DIR)
         if not batch_id_ok(out.name):
             print(f"출력 폴더 이름 '{out.name}' 은 batch_id 규칙([A-Za-z0-9_-] 6~64자)에 맞지 않습니다.", file=sys.stderr)
             return 2
         targets = load_targets(Path(args.targets))
         summary = run_enrich(targets, _make_llm(args.model, args.gemini), Http(cache_dir=CACHE_DIR), out,
-                             limit=args.limit, priority_max=args.priority_max, resume=not args.no_resume, log=print)
+                             limit=args.limit, priority_max=args.priority_max, resume=not args.no_resume, retry_errors=args.retry_errors,
+                             known_titles=load_known_titles(Path(args.targets)), log=print)
         print(f"처리 {summary['processed']}곡(이미 완료 {summary['skipped_done']}) · HIGH {summary['high']} · LOW {summary['low']} · "
               f"오류 {summary['errors']} · 지연 평균 {summary['latency_mean_s']}s / p95 {summary['latency_p95_s']}s")
         print(f"저장: {out}")

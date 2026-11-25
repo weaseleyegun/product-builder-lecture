@@ -169,7 +169,9 @@ def test_review_sheet_lists_only_low_aliases_and_display_with_approve_false(tmp_
     assert tpl == [{"song_key": "artist2|title2", "alias": "별칭2", "approve": False},
                    {"song_key": "artist2|title2", "display": "안녕 디지몬", "approve": False}]
     md = (tmp_path / "review.md").read_text(encoding="utf-8")
-    assert "별칭2" in md and "별칭1" not in md and "안녕 디지몬" in md
+    review, spot = md.split("자동 적용 예정(HIGH)")
+    assert "별칭2" in review and "별칭1" not in review and "안녕 디지몬" in review
+    assert "별칭1" in spot and "별칭2" not in spot          # HIGH 는 승인 대상이 아니라 눈으로 훑어보는 용도(템플릿에는 없다)
 
 
 # ── cli helpers ─────────────────────────────────────────────
@@ -180,3 +182,82 @@ def test_default_out_dir_is_a_valid_batch_id_even_for_ollama_model_names(tmp_pat
 
 def test_batch_id_ok_matches_the_worker_rule():
     assert batch_id_ok("20261125-143012-qwen3-8b") and not batch_id_ok("a:b") and not batch_id_ok("abc") and not batch_id_ok("x" * 65)
+
+
+# ── 리뷰 수정 패스 ───────────────────────────────────────────
+def test_known_titles_from_the_export_cover_songs_outside_the_targets(tmp_path):      # I2
+    known = {norm("안녕 디지몬"): "other|key"}                                          # 한글 곡·이미 처리한 곡은 대상 목록에 없다
+    run_enrich([song(0)], FakeLLM(), None, tmp_path, known_titles=known, collect=collect_with([WIKI, YT1, YT2]))
+    row = lines(tmp_path / "results.jsonl")[0]
+    assert row["aliases"][0]["grade"] == "LOW" and "same_as_other_song_title" in row["aliases"][0]["warnings"]
+
+
+def test_load_known_titles_reads_the_export_or_returns_empty(tmp_path):              # I2
+    from alias_pipeline.pipeline import load_known_titles
+    p = tmp_path / "t.json"
+    p.write_text(json.dumps({"songs": [], "known_titles": {"봄날": "bts|봄날"}}), encoding="utf-8")
+    assert load_known_titles(p) == {"봄날": "bts|봄날"}
+    p.write_text(json.dumps({"songs": []}), encoding="utf-8")
+    assert load_known_titles(p) == {}
+
+
+def test_abort_message_tells_how_to_resume_with_the_same_folder(tmp_path):           # I3
+    s = run_enrich([song(i) for i in range(5)], FakeLLM(LLMUnavailable("down")), None, tmp_path, collect=collect_with([WIKI, YT1, YT2]))
+    assert "--out" in s["aborted"] and str(tmp_path) in s["aborted"]
+
+
+def test_three_consecutive_format_errors_abort_the_run(tmp_path):                    # I4
+    llm = FakeLLM(LLMFormatError("bad"))
+    s = run_enrich([song(i) for i in range(5)], llm, None, tmp_path, collect=collect_with([WIKI, YT1, YT2]))
+    assert llm.calls == 3 and s["aborted"] and "--retry-errors" in s["aborted"]
+
+
+def test_retry_errors_reprocesses_failed_and_source_degraded_songs(tmp_path):        # I4
+    degraded = [True]
+
+    def collect(s, http):
+        return [WIKI, YT1, YT2], (["youtube_ko"] if degraded[0] and s.key == "artist2|title2" else [])
+
+    targets = [song(0), song(1), song(2)]
+    run_enrich(targets, FakeLLM(GOOD, LLMFormatError("bad"), GOOD), None, tmp_path, collect=collect)
+    assert len(lines(tmp_path / "results.jsonl")) == 3
+    degraded[0] = False
+    assert run_enrich(targets, FakeLLM(), None, tmp_path, collect=collect)["processed"] == 0      # 일반 이어하기는 건드리지 않는다
+    healthy = FakeLLM()
+    s = run_enrich(targets, healthy, None, tmp_path, retry_errors=True, collect=collect)
+    assert s["processed"] == 2 and healthy.calls == 2
+    rows = lines(tmp_path / "results.jsonl")
+    assert len(rows) == 3 and all(r["error"] is None and r["unavailable_sources"] == [] for r in rows)
+
+
+def test_read_results_ignores_a_truncated_last_line_and_repairs_the_file(tmp_path):  # PC 가 꺼져 쓰다 만 줄
+    from alias_pipeline.pipeline import read_results
+    good = enrich_song(song(0), FakeLLM(), None, {}, collect=collect_with([WIKI, YT1, YT2])).model_dump_json()
+    p = tmp_path / "results.jsonl"
+    p.write_text(good + "\n" + '{"song": {"key": "x', encoding="utf-8")
+    assert len(read_results(p)) == 1
+    assert p.read_text(encoding="utf-8") == good + "\n"
+    p.write_text('{"broken"\n' + good + "\n", encoding="utf-8")                      # 중간 줄 손상은 조용히 넘기지 않는다
+    with pytest.raises(ValueError):
+        read_results(p)
+
+
+def test_run_resumes_after_a_crash_left_a_truncated_line(tmp_path):
+    good = enrich_song(song(0), FakeLLM(), None, {}, collect=collect_with([WIKI, YT1, YT2])).model_dump_json()
+    (tmp_path / "results.jsonl").write_text(good + "\n" + '{"song": {"key"', encoding="utf-8")
+    s = run_enrich([song(0), song(1)], FakeLLM(), None, tmp_path, collect=collect_with([WIKI, YT1, YT2]))
+    assert s["processed"] == 1 and len(lines(tmp_path / "results.jsonl")) == 2
+
+
+def test_ensure_utf8_output_prevents_cp949_crashes_when_piped(monkeypatch):           # I5
+    import io
+    import sys
+    from alias_pipeline.cli import ensure_utf8_output
+    buf = io.BytesIO()
+    stream = io.TextIOWrapper(buf, encoding="cp949")
+    monkeypatch.setattr(sys, "stdout", stream)
+    monkeypatch.setattr(sys, "stderr", stream)
+    ensure_utf8_output()
+    print("YOASOBI - 夜に駆ける")
+    stream.flush()
+    assert "夜に駆ける" in buf.getvalue().decode("utf-8")

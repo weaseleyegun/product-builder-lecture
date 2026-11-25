@@ -1,7 +1,8 @@
 """결정론적 검증기 — 별칭이 DB 로 가는 최종 관문. LLM 출력은 여기서 전부 다시 확인하고, 등급은 LLM 인용이 아니라 **전체 근거를 직접 훑어** 계산한다.
 
-탈락 사유(순서대로): too_short → generic → redundant → artist_only → not_in_evidence → quote_not_in_evidence → duplicate → cap.
-등급: HIGH = 공식 소스(위키·MusicBrainz·iTunes) 1곳 이상 AND 유튜브 한국어 제목 K_YT 곳 이상, 경고가 없을 때. 그 외 근거가 있으면 LOW.
+탈락 사유(순서대로): too_short → generic → redundant → artist_only/artist_alias → not_in_evidence → quote_not_in_evidence → duplicate → cap.
+근거로 세는 문자열은 항목의 `names`(트랙명·문서 제목·리다이렉트·작품 별칭·영상 제목)뿐이다 — 가수·앨범·채널 이름은 세지 않는다(없으면 text 전체).
+등급: HIGH = 공식 소스(위키·MusicBrainz·iTunes) 1곳 이상 AND 서로 다른 유튜브 채널의 한국어 제목 K_YT 곳 이상, 경고가 없을 때. 그 외 근거가 있으면 LOW.
 경고(→ LOW 로 강등): short_alias(정규화 길이 < MIN_HIGH_LEN), same_as_other_song_title(다른 곡의 제목과 같은 문자열)."""
 import re
 
@@ -22,7 +23,7 @@ def _title_norms(title: str) -> list[str]:
     return [n for n in (norm(f) for f in forms) if n]
 
 
-def _basic_problem(a: str, song: Song) -> DropReason | None:
+def _basic_problem(a: str, song: Song, evidence_artists: list[str] | None = None) -> DropReason | None:
     if len(a) < 2:
         return "too_short"
     if a in GENERIC_ALIASES:
@@ -32,18 +33,26 @@ def _basic_problem(a: str, song: Song) -> DropReason | None:
     artist = norm(song.artist)
     if artist and a in artist:
         return "artist_only"
+    if any(a in an for an in (evidence_artists or [])):  # 근거(iTunes)에 나온 가수 표기(예: 방탄소년단)
+        return "artist_alias"
     return None
 
 
-def _support(a: str, evidence_norms: list[tuple[EvidenceItem, str]]) -> tuple[list[str], int]:
+def _name_texts(item: EvidenceItem) -> list[str]:
+    names = [item.text] if item.names is None else item.names
+    return [n for n in (norm(x) for x in names) if n]
+
+
+def _support(a: str, evidence: list[EvidenceItem]) -> tuple[list[str], int]:
+    """별칭이 근거로 든 소스 이름들과 유튜브 '서로 다른 채널' 수. 항목의 names(곡을 부르는 이름이 될 수 있는 문자열)만 센다."""
     sources: set[str] = set()
-    yt_hits = 0
-    for item, text in evidence_norms:
-        if a in text:
+    yt_groups: set[str] = set()
+    for item in evidence:
+        if any(a in t for t in _name_texts(item)):
             sources.add(item.source)
             if item.source == "youtube_ko":
-                yt_hits += 1
-    return sorted(sources), yt_hits
+                yt_groups.add(item.group or item.id)
+    return sorted(sources), len(yt_groups)
 
 
 def _quote_ok(a: str, raw: RawAlias, norm_by_id: dict[str, str]) -> bool:
@@ -56,19 +65,19 @@ def _quote_ok(a: str, raw: RawAlias, norm_by_id: dict[str, str]) -> bool:
 def validate_output(song: Song, out: LLMOutput, evidence: list[EvidenceItem],
                     known_titles: dict[str, str] | None = None) -> ValidationResult:
     known_titles = known_titles or {}
-    evidence_norms = [(e, norm(e.text)) for e in evidence]
-    norm_by_id = {e.id: t for e, t in evidence_norms}
+    norm_by_id = {e.id: norm(e.text) for e in evidence}   # 인용문(quote) 확인은 항목 전체 문맥에서
+    evidence_artists = [n for n in (norm(e.artist) for e in evidence if e.artist) if len(n) >= 2]
 
     kept: list[ValidatedAlias] = []
     dropped: list[DroppedAlias] = []
     seen: set[str] = set()
     for raw in out.aliases:
         a = norm(raw.text)
-        reason = _basic_problem(a, song)
+        reason = _basic_problem(a, song, evidence_artists)
         sources: list[str] = []
         yt_hits = 0
         if reason is None:
-            sources, yt_hits = _support(a, evidence_norms)
+            sources, yt_hits = _support(a, evidence)
             if not sources:
                 reason = "not_in_evidence"
         if reason is None and not _quote_ok(a, raw, norm_by_id):
@@ -95,15 +104,15 @@ def validate_output(song: Song, out: LLMOutput, evidence: list[EvidenceItem],
         dropped += [DroppedAlias(text=v.text, reason="cap") for i, v in enumerate(kept) if i not in keep]
         kept = [v for i, v in enumerate(kept) if i in keep]
 
-    return ValidationResult(aliases=kept, dropped=dropped, display=_validate_display(song, out.display_suggestion, evidence_norms))
+    return ValidationResult(aliases=kept, dropped=dropped, display=_validate_display(song, out.display_suggestion, evidence, evidence_artists))
 
 
-def _validate_display(song: Song, text: str | None, evidence_norms: list[tuple[EvidenceItem, str]]) -> ValidatedDisplay | None:
+def _validate_display(song: Song, text: str | None, evidence: list[EvidenceItem], evidence_artists: list[str]) -> ValidatedDisplay | None:
     """표시 이름 제안: 근거에 실제로 있고 원제·가수와 겹치지 않을 때만. 이 값은 항상 사람 검수 대상이다."""
     if not text:
         return None
     a = norm(text)
-    if _basic_problem(a, song):
+    if _basic_problem(a, song, evidence_artists):
         return None
-    sources, _ = _support(a, evidence_norms)
+    sources, _ = _support(a, evidence)
     return ValidatedDisplay(text=text.strip(), sources=sources) if sources else None

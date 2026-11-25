@@ -137,3 +137,21 @@ def test_itunes_text_includes_collection_when_present():
     payload = {"resultCount": 1, "results": [{"trackName": "엘리제를 위하여", "artistName": "베토벤", "collectionName": "클래식 베스트"}]}
     items = fetch_itunes(SONG, http_with(lambda req: json_ok(payload)))
     assert items[0].text == "엘리제를 위하여 — 베토벤 (클래식 베스트)"
+
+
+# ── 근거 항목의 'names' (C1: 가수·채널·앨범 이름이 별칭 근거로 세어지지 않게) ──────────
+def test_itunes_names_are_the_track_only_and_the_artist_is_carried_separately():
+    payload = {"resultCount": 1, "results": [{"trackName": "엘리제를 위하여", "artistName": "베토벤", "collectionName": "클래식 베스트"}]}
+    item = fetch_itunes(SONG, http_with(lambda req: json_ok(payload)))[0]
+    assert item.names == ["엘리제를 위하여"] and item.artist == "베토벤"
+
+
+def test_wikipedia_names_are_titles_and_redirects_of_pages_that_mention_the_song():
+    items = fetch_wikipedia(SONG, http_with(lambda req: json_ok(fixture("wiki_search.json"))))
+    assert items[0].names == ["엘리제를 위하여", "포 엘리제", "Für Elise"]
+    assert items[1].names == [] and items[2].names == []        # 곡을 언급하지 않는 문서(작곡가·장르 문서)는 별칭 근거가 아니다
+
+
+def test_musicbrainz_names_are_the_work_title_and_its_aliases():
+    items = fetch_musicbrainz(SONG, http_with(lambda req: json_ok(fixture("mb_work.json"))))
+    assert items[0].names == ["Für Elise", "엘리제를 위하여", "Bagatelle No. 25 in A minor"]

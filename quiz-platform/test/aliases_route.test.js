@@ -20,7 +20,7 @@ const rows = (a1) => ({ quiz_questions: [row(Q1, A1, a1), row(Q2, A2)] });
 const body = (items, extra = {}) => ({ batch_id: BATCH, model: 'qwen3:8b', items, ...extra });
 const item = (question_id, aliases, extra = {}) => ({ question_id, kind: 'aliases', aliases, evidence_summary: 'ko_wikipedia+youtube x2', ...extra });
 
-function run(payload, { db = {}, anon = {}, token = 'tok', method = 'POST', path = '/api/admin/aliases/apply', wrap } = {}) {
+function run(payload, { db = {}, anon = {}, token = 'tok', method = 'POST', path = '/api/admin/aliases/apply', wrap, deps = {} } = {}) {
     const a = makeFake(anon);
     const d = makeFake(db);
     if (wrap) wrap(d);
@@ -29,7 +29,7 @@ function run(payload, { db = {}, anon = {}, token = 'tok', method = 'POST', path
         headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: method === 'GET' ? undefined : (typeof payload === 'string' ? payload : JSON.stringify(payload)),
     });
-    return handleAliases(request, new URL(request.url), a.client, ENV, { makeClient: () => d.client }).then(async (res) => ({ res, db: d, json: await res.clone().json().catch(() => null) }));
+    return handleAliases(request, new URL(request.url), a.client, ENV, { makeClient: () => d.client, ...deps }).then(async (res) => ({ res, db: d, json: await res.clone().json().catch(() => null) }));
 }
 
 // ── 인증·요청 형식 ───────────────────────────────────────
@@ -186,4 +186,38 @@ test('a failing change-log insert stops the update for that item', async () => {
     assert.strictEqual(json.results[0].status, 'rejected');
     assert.ok(json.results[0].errors[0].startsWith('log_failed'));
     assert.strictEqual(db.updates.length, 0);
+});
+
+// ── 리뷰 수정 패스 ───────────────────────────────────────
+const F1 = '33333333-3333-3333-3333-333333333333';
+const F2 = '44444444-4444-4444-4444-444444444444';
+const F3 = '55555555-5555-5555-5555-555555555555';
+const pagedRows = () => ({ quiz_questions: [row(Q1, A1), row(F1, '가수 - 곡1'), row(F2, '가수 - 곡2'), row(F3, '가수 - 곡3'), row(Q2, A2)] });
+
+test('the same-quiz read is paged, so a conflict on a later page is still caught (C2)', async () => {
+    // PostgREST max_rows 처럼 한 번에 2행만 오는 DB: 페이징 없이 읽으면 Q2(Dynamite)가 안 보여 충돌 별칭이 적용된다
+    const { json, db } = await run(body([item(Q1, ['다이너마이트'])]), { db: { rows: pagedRows(), sliceRange: true, maxRows: 2 }, deps: { pageSize: 2 } });
+    assert.strictEqual(json.results[0].status, 'rejected');
+    assert.ok(json.results[0].errors.includes('conflict_with_other_answer'));
+    assert.strictEqual(db.inserts.length + db.updates.length, 0);
+});
+
+test('a quiz that cannot be read completely fails closed instead of checking a partial set (C2)', async () => {
+    const { res, json, db } = await run(body([item(Q1, ['안녕 디지몬']), item(Q2, ['다이나마이트'])]),
+        { db: { rows: pagedRows(), sliceRange: true, maxRows: 2 }, deps: { pageSize: 2, maxPages: 1 } });
+    assert.strictEqual(res.status, 200, 'must not be an unhandled 500 when the target row is missing from the read');
+    assert.deepStrictEqual(json.results.map((r) => [r.status, r.errors]), [['rejected', ['incomplete_quiz']], ['rejected', ['incomplete_quiz']]]);
+    assert.strictEqual(db.inserts.length + db.updates.length, 0);
+});
+
+test('dry-run predicts apply: a same-batch conflict shows up in dry-run too (I6)', async () => {
+    const { json, db } = await run(body([item(Q1, ['공통 별칭입니다']), item(Q2, ['공통 별칭입니다'])], { dry_run: true }), { db: { rows: rows() } });
+    assert.deepStrictEqual(json.results.map((r) => r.status), ['dry_run_ok', 'rejected']);
+    assert.strictEqual(db.inserts.length + db.updates.length, 0);
+});
+
+test('the same song asked twice in one quiz gets the alias on both questions (I7)', async () => {
+    const twin = { quiz_questions: [row(Q1, A1), row(Q2, A1)] };
+    const { json } = await run(body([item(Q1, ['안녕 디지몬']), item(Q2, ['안녕 디지몬'])]), { db: { rows: twin } });
+    assert.deepStrictEqual(json.results.map((r) => r.status), ['applied', 'applied']);
 });

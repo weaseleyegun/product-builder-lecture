@@ -68,7 +68,7 @@ def write_review_sheet(results: list[EnrichResult], out_dir: Path) -> None:
         for a in low:
             template.append({"song_key": r.song.key, "alias": a.text, "approve": False})
             warn = f", 경고: {', '.join(a.warnings)}" if a.warnings else ""
-            md.append(f"- 별칭 **{a.text}** — 근거: {', '.join(a.sources)}, 유튜브 제목 {a.yt_hits}곳{warn}")
+            md.append(f"- 별칭 **{a.text}** — 근거: {', '.join(a.sources)}, 유튜브 서로 다른 채널 {a.yt_hits}곳{warn}")
             snip = _snippet(r, a.text)
             if snip:
                 md.append(f"  > {snip}")
@@ -78,5 +78,12 @@ def write_review_sheet(results: list[EnrichResult], out_dir: Path) -> None:
         md.append("")
     if not template:
         md.append("검수 대기 항목이 없습니다.")
+    md += ["", "## 자동 적용 예정(HIGH) — 훑어보기", "",
+           "승인 대상이 아니라 `--apply` 때 그대로 반영되는 별칭이다. 가수·채널·앨범 이름처럼 엉뚱한 것이 섞였는지 눈으로 확인한다.", ""]
+    high = [(r, a) for r in results if not r.error for a in r.aliases if a.grade == "HIGH"]
+    for r, a in high:
+        md.append(f"- {r.song.artist} - {r.song.title}: **{a.text}** — 근거: {', '.join(a.sources)}, 유튜브 서로 다른 채널 {a.yt_hits}곳")
+    if not high:
+        md.append("없습니다.")
     (out_dir / "approve.template.json").write_text(json.dumps(template, ensure_ascii=False, indent=1), encoding="utf-8")
     (out_dir / "review.md").write_text("\n".join(md) + "\n", encoding="utf-8")

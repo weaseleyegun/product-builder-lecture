@@ -52,5 +52,6 @@ def fetch_youtube(song: Song, http: Http) -> list[EvidenceItem]:
         if not has_hangul(r.get("title", "")):
             continue
         items.append(EvidenceItem(id=f"yt:{len(items) + 1}", source=SOURCE, url=f"https://www.youtube.com/watch?v={r['id']}",
-                                  text=clip(f"{r['title']} | {r.get('channel', '')}".rstrip(" |"))))
+                                  text=clip(f"{r['title']} | {r.get('channel', '')}".rstrip(" |")),
+                                  names=[r["title"]], group=r.get("channel") or None))   # 채널 이름은 별칭 근거가 아니다
     return items

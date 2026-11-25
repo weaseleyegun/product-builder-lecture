@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { buildItems, chunk, rollbackSql, parseArgs, tallyResults } from '../scripts/lib/alias_apply.mjs';
+import { buildItems, chunk, rollbackSql, parseArgs, tallyResults, pairResults } from '../scripts/lib/alias_apply.mjs';
 
 const song = (key, qids) => ({ key, artist: 'A', title: 'T', priority: 2, questions: qids.map((id) => ({ id, quiz_id: 'z1' })) });
 const alias = (text, grade, sources = ['ko_wikipedia'], yt = 2) => ({ text, grade, sources, yt_hits: yt, warnings: [] });
@@ -37,9 +37,9 @@ test('buildItems skips songs with errors or nothing to apply', () => {
     assert.deepStrictEqual(items, []);
 });
 
-test('chunk splits into pieces of at most n (default 40 keeps a request under the free-plan subrequest limit)', () => {
+test('chunk splits into pieces of at most n (default 30 keeps a request under the free-plan subrequest limit)', () => {
     assert.deepStrictEqual(chunk([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]]);
-    assert.strictEqual(chunk(Array.from({ length: 100 }, (_, i) => i)).length, 3);
+    assert.strictEqual(chunk(Array.from({ length: 100 }, (_, i) => i)).length, 4);
     assert.deepStrictEqual(chunk([]), []);
 });
 
@@ -63,7 +63,7 @@ test('rollbackSql with no rows explains there is nothing to undo', () => {
 
 test('parseArgs: dry-run is the default; --apply writes; --live targets production; --chunk overrides', () => {
     assert.deepStrictEqual(parseArgs(['runs/20261125-143012-qwen3-8b']), {
-        mode: 'apply', runDir: 'runs/20261125-143012-qwen3-8b', approve: null, api: 'http://127.0.0.1:8787', apply: false, chunkSize: 40,
+        mode: 'apply', runDir: 'runs/20261125-143012-qwen3-8b', approve: null, api: 'http://127.0.0.1:8787', apply: false, chunkSize: 30,
     });
     const a = parseArgs(['runs/x', '--apply', '--live', '--approve', 'a.json', '--chunk', '10']);
     assert.deepStrictEqual([a.apply, a.api, a.approve, a.chunkSize], [true, 'https://quiz-rank.com', 'a.json', 10]);
@@ -85,4 +85,27 @@ test('tallyResults counts statuses and skip/error reasons across chunks without 
     ]);
     assert.deepStrictEqual(t.statuses, { applied: 2, unchanged: 1, rejected: 1 });
     assert.deepStrictEqual(t.reasons, { redundant: 1, conflict_with_other_answer: 1, generic_word: 1 });
+});
+
+test('rollbackSql orders rows with the same created_at by seq, newest first (I1)', () => {
+    const t = '2026-11-25T10:00:00Z';
+    const p0 = [{ id: 'A', text: 'A - B', isCorrect: true }];
+    const p1 = [{ id: 'A', text: 'A - B', isCorrect: true, aliases: ['x별칭'] }];
+    const p2 = [{ id: 'A', text: 'A - B (x별칭)', isCorrect: true, aliases: ['x별칭'] }];
+    const aliasChange = { seq: 1, created_at: t, kind: 'aliases', question_id: 'q1', prev_answer: 'A - B', new_answer: 'A - B', prev_options: p0, new_options: p1 };
+    const displayChange = { seq: 2, created_at: t, kind: 'display', question_id: 'q1', prev_answer: 'A - B', new_answer: 'A - B (x별칭)', prev_options: p1, new_options: p2 };
+    const stmts = rollbackSql([displayChange, aliasChange]).split('\n').filter((l) => l.startsWith('update '));   // 배열 순서가 seq 와 반대
+    assert.ok(stmts[0].includes('A - B (x별칭)') && stmts[0].includes('answer ='), 'display change (seq 2) must be undone first');
+    assert.ok(!stmts[1].includes('answer =') && stmts[1].includes('"aliases":["x별칭"]'), 'then the alias change');
+});
+
+test('pairResults pairs every request item with the server result in order (I9)', () => {
+    const items = [[{ question_id: 'q1', kind: 'aliases', aliases: ['a별칭'] }, { question_id: 'q2', kind: 'display', suffix: 's이름' }], [{ question_id: 'q3', kind: 'aliases', aliases: ['c별칭'] }]];
+    const responses = [[{ question_id: 'q1', status: 'applied', added: ['a별칭'] }, { question_id: 'q2', status: 'rejected', errors: ['has_parenthesis'] }], [{ question_id: 'q3', status: 'not_found' }]];
+    assert.deepStrictEqual(pairResults(items, responses), [
+        { question_id: 'q1', kind: 'aliases', status: 'applied', added: ['a별칭'] },
+        { question_id: 'q2', kind: 'display', status: 'rejected', errors: ['has_parenthesis'] },
+        { question_id: 'q3', kind: 'aliases', status: 'not_found' },
+    ]);
+    assert.deepStrictEqual(pairResults([[{ question_id: 'q9', kind: 'aliases' }]], [[]]), [{ question_id: 'q9', kind: 'aliases', status: 'no_response' }]);
 });

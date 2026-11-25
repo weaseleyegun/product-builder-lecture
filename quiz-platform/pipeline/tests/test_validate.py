@@ -118,3 +118,47 @@ def test_display_requires_evidence_and_is_review_only():
     assert run(display="지어낸 이름").display is None
     assert run(display="Butter-Fly").display is None          # 원제와 같은 것은 제안이 아니다
     assert run(display=None).display is None
+
+
+# ── C1: 가수·채널·앨범 이름이 HIGH 별칭이 되면 안 된다 ───────────────────────
+BTS = Song(key="bts|butter", artist="BTS", title="Butter", priority=1)
+
+
+def itunes(i, track, artist):
+    return EvidenceItem(id=f"itunes:{i}", source="itunes_kr", text=f"{track} — {artist}", names=[track], artist=artist)
+
+
+def yt(i, title, channel):
+    return EvidenceItem(id=f"yt:{i}", source="youtube_ko", text=f"{title} | {channel}", names=[title], group=channel)
+
+
+def test_the_artists_korean_name_from_itunes_is_not_an_alias():
+    ev = [itunes(1, "Butter", "방탄소년단"), yt(1, "방탄소년단 Butter MV", "채널A"), yt(2, "방탄소년단 버터 직캠", "채널B")]
+    res = validate_output(BTS, LLMOutput(aliases=[raw("방탄소년단", ids=("itunes:1",))]), ev, None)
+    assert res.aliases == [] and reasons(res) == {"방탄소년단": "artist_alias"}
+
+
+def test_channel_name_never_supports_an_alias():
+    ev = [itunes(1, "Butter", "BTS"), yt(1, "Butter M/V", "하이브 레이블즈"), yt(2, "Butter 가사", "하이브 레이블즈")]
+    res = validate_output(BTS, LLMOutput(aliases=[raw("하이브 레이블즈", ids=("yt:1",))]), ev, None)
+    assert res.aliases == [] and reasons(res) == {"하이브 레이블즈": "not_in_evidence"}
+
+
+def test_album_name_in_itunes_text_does_not_support_an_alias():
+    item = EvidenceItem(id="itunes:1", source="itunes_kr", text="Butter — BTS (베스트 앨범 모음)", names=["Butter"], artist="BTS")
+    res = validate_output(BTS, LLMOutput(aliases=[raw("베스트 앨범 모음", ids=("itunes:1",))]), [item], None)
+    assert reasons(res) == {"베스트 앨범 모음": "not_in_evidence"}
+
+
+def test_youtube_hits_count_distinct_channels():
+    wiki = EvidenceItem(id="wiki:1", source="ko_wikipedia", text="Butter: 안녕 디지몬", names=["안녕 디지몬"])
+    same = run(raw("안녕 디지몬", ids=("wiki:1",)), evidence=[wiki, yt(1, "안녕 디지몬 OP", "채널A"), yt(2, "안녕 디지몬 풀버전", "채널A")], song=BTS)
+    assert (same.aliases[0].grade, same.aliases[0].yt_hits) == ("LOW", 1)        # 같은 채널의 영상 두 개는 한 곳
+    two = run(raw("안녕 디지몬", ids=("wiki:1",)), evidence=[wiki, yt(1, "안녕 디지몬 OP", "채널A"), yt(2, "안녕 디지몬 풀버전", "채널B")], song=BTS)
+    assert (two.aliases[0].grade, two.aliases[0].yt_hits) == ("HIGH", 2)
+
+
+def test_a_search_hit_about_something_else_is_not_official_support():
+    other = EvidenceItem(id="wiki:2", source="ko_wikipedia", text="루트비히 판 베토벤: 작곡가. 안녕 디지몬", names=[])   # 곡을 언급하지 않는 문서
+    res = run(raw("안녕 디지몬", ids=("wiki:2",)), evidence=[other, yt(1, "안녕 디지몬 OP", "채널A"), yt(2, "안녕 디지몬 풀버전", "채널B")], song=BTS)
+    assert res.aliases[0].grade == "LOW" and res.aliases[0].sources == ["youtube_ko"]

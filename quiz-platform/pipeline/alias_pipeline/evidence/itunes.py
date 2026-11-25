@@ -18,5 +18,6 @@ def fetch_itunes(song: Song, http: Http) -> list[EvidenceItem]:
         text = f"{r['trackName']} — {r.get('artistName', '')}".rstrip(" —")
         if r.get("collectionName"):
             text += f" ({r['collectionName']})"
-        items.append(EvidenceItem(id=f"itunes:{len(items) + 1}", source=SOURCE, url=r.get("trackViewUrl"), text=clip(text)))
+        items.append(EvidenceItem(id=f"itunes:{len(items) + 1}", source=SOURCE, url=r.get("trackViewUrl"), text=clip(text),
+                                  names=[r["trackName"]], artist=r.get("artistName") or None))   # 가수·앨범 이름은 별칭 근거가 아니다
     return items

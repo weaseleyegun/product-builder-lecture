@@ -10,10 +10,10 @@
 // 관리자 비밀번호·토큰은 .dev.vars 에서만 읽고 출력하지 않는다. batch_id = run_dir 폴더 이름.
 import dotenv from 'dotenv';
 import { createClient } from '@supabase/supabase-js';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildItems, chunk, rollbackSql, parseArgs, tallyResults } from './lib/alias_apply.mjs';
+import { buildItems, chunk, rollbackSql, parseArgs, tallyResults, pairResults } from './lib/alias_apply.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const USAGE = '사용: node scripts/alias_apply.mjs <run_dir> [--approve FILE] [--api URL] [--apply] [--live] [--chunk N]\n      node scripts/alias_apply.mjs --rollback-sql <batch_id>';
@@ -67,4 +67,8 @@ for (const [i, c] of chunks.entries()) {
 const t = tallyResults(responses);
 console.log('\n상태별:', t.statuses);
 if (Object.keys(t.reasons).length) console.log('건너뜀/거절 사유별:', t.reasons);
+// 항목 단위 기록(어느 문제가 applied/rejected/not_found 였는지)을 run_dir 에 남긴다 — docs/private/ 아래라 커밋되지 않는다.
+const reportPath = join(runDir, `apply-${opts.apply ? 'apply' : 'dryrun'}-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
+writeFileSync(reportPath, JSON.stringify({ batch_id: batchId, api: opts.api, apply: opts.apply, generated_at: new Date().toISOString(), items: pairResults(chunks, responses) }, null, 1));
+console.log('항목별 기록:', reportPath);
 if (!opts.apply) console.log('DRY-RUN 입니다. 실제로 반영하려면 --apply 를 붙여 다시 실행하세요.');

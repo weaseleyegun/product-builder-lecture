@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 Source = Literal["ko_wikipedia", "musicbrainz", "itunes_kr", "youtube_ko"]
 Grade = Literal["HIGH", "LOW"]
 DropReason = Literal[
-    "too_short", "generic", "redundant", "artist_only",
+    "too_short", "generic", "redundant", "artist_only", "artist_alias",
     "not_in_evidence", "quote_not_in_evidence", "duplicate", "cap",
 ]
 
@@ -28,7 +28,12 @@ class EvidenceItem(BaseModel):
     id: str             # "wiki:1", "mb:1", "itunes:1", "yt:1"
     source: Source
     url: str | None = None
-    text: str
+    text: str           # 프롬프트에 보이는 전체 문맥(가수·채널·앨범 이름 등이 섞여 있다)
+    # 검증기가 별칭 '근거'로 세는 문자열 = 그 곡을 부르는 이름이 될 수 있는 것만(트랙명·문서 제목·리다이렉트·작품 별칭·영상 제목).
+    # None 이면 text 전체를 쓴다. 빈 목록이면 이 항목은 근거가 아니다(곡을 언급하지 않는 검색 결과 등).
+    names: list[str] | None = None
+    group: str | None = None    # 같은 출처로 묶는 키(유튜브 채널): 같은 채널의 영상 여러 개는 한 곳으로 센다
+    artist: str | None = None   # 근거 속 가수 표기(iTunes artistName): 별칭이 가수 이름이면 탈락시키는 데 쓴다
 
 
 class RawAlias(BaseModel):

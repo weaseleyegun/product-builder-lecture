@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { parseAnswer, scriptPriority, groupSongs } from '../scripts/lib/alias_targets.mjs';
+import { parseAnswer, scriptPriority, groupSongs, knownTitles } from '../scripts/lib/alias_targets.mjs';
 
 test('parseAnswer splits on the first " - "', () => {
     assert.deepStrictEqual(parseAnswer('와다 코지 - Butter-Fly'), { artist: '와다 코지', title: 'Butter-Fly' });
@@ -37,4 +37,13 @@ test('groupSongs skips questions whose correct option already has aliases', () =
         { id: 'q3', quiz_id: 'z2', answer, options: JSON.stringify([{ id: 'A', text: answer, isCorrect: true, aliases: [] }]) },
     ]);
     assert.deepStrictEqual(songs[0].questions.map((q) => q.id), ['q2', 'q3']);
+});
+
+test('knownTitles indexes every parsed answer title, including Hangul songs and ones that already have aliases (I2)', () => {
+    const kt = knownTitles([
+        { answer: 'BTS - 봄날' },
+        { answer: 'Beethoven - Für Elise', options: [{ id: 'A', text: 'Beethoven - Für Elise', isCorrect: true, aliases: ['엘리제'] }] },
+        { answer: '2015' },
+    ]);
+    assert.deepStrictEqual(kt, { '봄날': 'bts|봄날', 'fürelise': 'beethoven|fürelise' });
 });
