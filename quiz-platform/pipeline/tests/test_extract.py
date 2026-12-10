@@ -70,3 +70,8 @@ def test_extract_without_evidence_skips_the_llm():
     llm = FakeLLM({"aliases": []})
     out, m = extract_candidates(SONG, [], llm)
     assert out.aliases == [] and llm.calls == [] and m.latency_s == 0
+
+
+def test_schema_limits_the_number_of_aliases():   # 모델이 같은 별칭을 끝없이 쓰는 것을 막는다
+    from alias_pipeline.extract import LLM_SCHEMA
+    assert LLM_SCHEMA["properties"]["aliases"]["maxItems"] == 12

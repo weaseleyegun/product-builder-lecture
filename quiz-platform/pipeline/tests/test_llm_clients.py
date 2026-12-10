@@ -119,3 +119,16 @@ class FakeClient:
 def test_ping_command_reports_latency_and_throughput():
     r = ping_command(FakeClient())
     assert r["ok"] is True and r["latency_s"] == 2.0 and r["tokens_per_s"] == 20.0
+
+
+def test_ollama_caps_the_answer_length():
+    import json, httpx
+    from alias_pipeline.llm.ollama import OllamaClient
+    seen = []
+
+    def handler(req):
+        seen.append(json.loads(req.content))
+        return httpx.Response(200, json={"message": {"content": "{}"}})
+
+    OllamaClient("m", transport=httpx.MockTransport(handler)).chat_json("s", "u")
+    assert seen[0]["options"]["num_predict"] == 2048

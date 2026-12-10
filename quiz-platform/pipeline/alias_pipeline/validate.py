@@ -22,9 +22,12 @@ _INNER = re.compile(r"\(([^)]*)\)")
 _SEP = re.compile(r"""[\[\]_|:"“”「」『』《》<>@/+~–—]|(?<!\w)-|-(?!\w)|(?<!\w)['‘’]|['‘’](?!\w)""")
 
 
+_CREDIT = re.compile(r"\s*\((?:with|feat|ft|featuring|prod)\b[^()]*\)", re.IGNORECASE)   # "(With 오혁)"·"(Feat. …)"
+
+
 def _paren_pairs(text: str) -> list[tuple[str, str]]:
     """제목 속 "앞 (안)" 을 (괄호 바로 앞 구절, 괄호 안) 으로. 예: '[MV] 10cm _ Phonecert (폰서트)' → ('Phonecert', '폰서트')."""
-    text = unicodedata.normalize("NFKC", text)
+    text = _CREDIT.sub("", unicodedata.normalize("NFKC", text))
     pairs = []
     for m in _INNER.finditer(text):
         segments = [s.strip() for s in _SEP.split(_INNER.sub("|", text[:m.start()])) if s.strip()]
@@ -69,7 +72,8 @@ def _title_norms(title: str) -> list[str]:
 
 
 def _strip_title(text: str, song: Song) -> str:
-    """별칭에 원제가 괄호로 붙어 있으면 떼어 낸다: '폰서트 (Phonecert)'·'Phonecert (폰서트)' → '폰서트'."""
+    """별칭에 원제가 괄호로 붙어 있으면, 그리고 "(With …)"·"(Feat. …)" 를 떼어 낸다: '폰서트 (Phonecert)'·'Phonecert (폰서트)' → '폰서트'."""
+    text = _CREDIT.sub("", text)
     m = re.fullmatch(r"\s*([^()]+?)\s*\(([^()]+)\)\s*", text)
     if m:
         titles = set(_title_norms(song.title))
@@ -111,6 +115,16 @@ def _support(a: str, evidence: list[EvidenceItem]) -> tuple[list[str], int]:
             if item.source == "youtube_ko":
                 yt_groups.add(item.group or item.id)
     return sorted(sources), len(yt_groups)
+
+
+def _official_support(a: str, song: Song, evidence: list[EvidenceItem]) -> bool:
+    """공식 소스가 '이 곡의' 이름으로 별칭을 적었나. iTunes·MusicBrainz 검색은 같은 가수의 다른 곡도 돌려주므로,
+    같은 항목에 원제가 함께 있거나 어떤 제목이든 원제와 나란히 적은 근거가 있어야 한다(위키는 수집기가 곡을 언급한 문서만 남긴다)."""
+    items = [e for e in evidence if e.source in OFFICIAL and any(a in t for t in _name_texts(e))]
+    if any(e.source == "ko_wikipedia" for e in items):
+        return True
+    titles = set(_title_norms(song.title))
+    return any(titles & set(_name_texts(e)) for e in items) or (bool(items) and any(_pairs_with_title(a, song, e) for e in evidence))
 
 
 def _quote_ok(a: str, raw: RawAlias, norm_by_id: dict[str, str]) -> bool:
@@ -158,7 +172,7 @@ def validate_output(song: Song, out: LLMOutput, evidence: list[EvidenceItem],
         other = known_titles.get(a)
         if other and other != song.key and other.split("|")[0] != song.key.split("|")[0]:   # 같은 가수의 같은 제목은 같은 곡이다
             warnings.append("same_as_other_song_title")
-        official = yt_official or any(s in OFFICIAL for s in sources)
+        official = yt_official or _official_support(a, song, evidence)
         grade = "HIGH" if official and yt_hits >= K_YT and not warnings else "LOW"
         kept.append(ValidatedAlias(text=text, grade=grade, sources=sources, yt_hits=yt_hits, warnings=warnings))
 

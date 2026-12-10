@@ -5,6 +5,7 @@ from .llm.base import LLMClient, LLMFormatError
 from .models import CallMetrics, EvidenceItem, LLMOutput, Song
 
 LLM_SCHEMA: dict = LLMOutput.model_json_schema()
+LLM_SCHEMA["properties"]["aliases"]["maxItems"] = 12   # 생성 문법으로만 제한한다(넘친 응답을 오류로 버리지는 않는다)
 
 MAX_EVIDENCE = 20          # 프롬프트에 넣는 근거 수(등급 계산은 전체 근거로 따로 한다)
 MAX_EVIDENCE_CHARS = 400   # 근거 한 건의 프롬프트 내 최대 글자 수

@@ -269,3 +269,36 @@ def test_the_original_title_in_parentheses_is_stripped_from_an_alias():
 def test_an_alias_without_hangul_is_dropped():
     a, dropped = check(PHONECERT, "Wildflower", [yt(1, "Wildflower 라이브", "a")])
     assert a is None and dropped == {"Wildflower": "not_korean"}
+
+
+# ── 100곡 시험에서 나온 문제 ───────────────────────────────
+MIROH = Song(key="스트레이키즈|miroh", artist="스트레이 키즈", title="MIROH", priority=2)
+
+
+def test_another_track_by_the_same_artist_is_not_official_support():
+    ev = [itunes(1, "끝나지 않을 이야기", "스트레이 키즈"), yt(1, "스트레이 키즈 MIROH + 끝나지 않을 이야기 직캠", "a"), yt(2, "끝나지 않을 이야기 MIROH 콘서트", "b")]
+    a, _ = check(MIROH, "끝나지 않을 이야기", ev)
+    assert a.grade == "LOW"
+    mb = EvidenceItem(id="mb:1", source="musicbrainz", text="MusicBrainz 작품: 끝나지 않을 이야기", names=["끝나지 않을 이야기"])
+    a, _ = check(MIROH, "끝나지 않을 이야기", [mb, *ev[1:]])
+    assert a.grade == "LOW"
+
+
+def test_itunes_counts_when_some_title_ties_the_name_to_this_song():
+    song = Song(key="보이넥스트도어|butilikeyou", artist="보이넥스트도어", title="But I Like You", priority=2)
+    ev = [itunes(1, "돌아버리겠다", "보이넥스트도어"), yt(1, "BOYNEXTDOOR(보이넥스트도어) - 돌아버리겠다(But I Like You)", "a"), yt(2, "돌아버리겠다", "b")]
+    assert check(song, "돌아버리겠다", ev)[0].grade == "HIGH"
+
+
+def test_musicbrainz_counts_when_one_work_lists_both_names():
+    mb = EvidenceItem(id="mb:1", source="musicbrainz", text="MusicBrainz 작품: Für Elise; 별칭: 엘리제를 위하여", names=["Für Elise", "엘리제를 위하여"])
+    song = Song(key="beethoven|fürelise", artist="Beethoven", title="Für Elise", priority=1)
+    assert check(song, "엘리제를 위하여", [mb, yt(1, "엘리제를 위하여", "a"), yt(2, "엘리제를 위하여 피아노", "b")])[0].grade == "HIGH"
+
+
+def test_featuring_credits_are_stripped_and_do_not_block_pairing():
+    song = Song(key="아이유|cantloveyouanymore", artist="아이유", title="Can't Love You Anymore", priority=2)
+    ev = [oyt(1, "Can't Love You Anymore (With OHHYUK) (사랑이 잘 (With 오혁))", "이지금"), yt(2, "사랑이 잘 (With 오혁)", "b")]
+    for t in ("사랑이 잘 (With 오혁)", "사랑이 잘 (Feat. 오혁)", "사랑이 잘"):
+        res = validate_output(song, LLMOutput(aliases=[raw(t, ids=["yt:1", "yt:2"], quote="사랑이 잘 (With 오혁)")]), ev, None)
+        assert [(a.text, a.grade) for a in res.aliases] == [("사랑이 잘", "HIGH")], t

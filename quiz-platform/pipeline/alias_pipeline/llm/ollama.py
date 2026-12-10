@@ -35,7 +35,7 @@ class OllamaClient:
             "model": self.model,
             "stream": False,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            "options": {"temperature": 0},
+            "options": {"temperature": 0, "num_predict": 2048},   # 같은 말을 끝없이 반복하는 답을 끊는다
             "format": schema if schema is not None else "json",
         }
         if self.model.startswith("qwen3"):
