@@ -41,7 +41,7 @@ node scripts/alias_targets.mjs                                          # → do
 #    오류(Ollama 응답 없음·JSON 오류)가 연속 3곡이면 자동 중단하고 --out 명령을 알려 준다. 오류로 기록된 곡·근거 소스를 못 쓴 곡까지 다시 하려면 --retry-errors.
 #    results.jsonl 마지막 줄이 쓰다 만 상태(PC 꺼짐)여도 이어하기가 그 줄만 버리고 계속한다.
 
-# 4) 반영 — 기본은 DRY-RUN(서버가 검증만). --apply 가 있어야 실제 반영, --live 는 https://quiz-rank.com
+# 4) 반영 — 기본은 DRY-RUN(서버가 검증만). --apply 가 있어야 실제 반영, --live 는 운영 Worker
 node scripts/alias_apply.mjs docs/private/alias-runs/<폴더>                 # dry-run
 node scripts/alias_apply.mjs docs/private/alias-runs/<폴더> --apply --live  # HIGH 별칭만 실제 반영
 

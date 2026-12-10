@@ -7,7 +7,7 @@ const BATCH_ID_RE = /^[A-Za-z0-9_-]{6,64}$/;
 // Worker 호출 수 = 1(문제 조회) + 퀴즈 문제 페이지 수(최대 10) + 1(로그) + 바뀐 문제 수 → 최악에도 무료 플랜 서브요청 한도(요청당 50회) 아래로
 export const DEFAULT_CHUNK = 30;
 export const DEFAULT_API = 'http://127.0.0.1:8787';
-export const LIVE_API = 'https://quiz-rank.com';
+export const LIVE_API = 'https://quiz-platform-worker.rlaehrjs03.workers.dev';   // 사이트(quiz-rank.com)는 정적 페이지라 /api 가 없다 — 화면(js)이 부르는 Worker 주소
 
 const summaryOf = (sources, yt) => `${(sources || []).join('+')}${yt ? ` (유튜브 제목 ${yt}곳)` : ''}`;
 

@@ -66,7 +66,7 @@ test('parseArgs: dry-run is the default; --apply writes; --live targets producti
         mode: 'apply', runDir: 'runs/20261125-143012-qwen3-8b', approve: null, api: 'http://127.0.0.1:8787', apply: false, chunkSize: 30,
     });
     const a = parseArgs(['runs/x', '--apply', '--live', '--approve', 'a.json', '--chunk', '10']);
-    assert.deepStrictEqual([a.apply, a.api, a.approve, a.chunkSize], [true, 'https://quiz-rank.com', 'a.json', 10]);
+    assert.deepStrictEqual([a.apply, a.api, a.approve, a.chunkSize], [true, 'https://quiz-platform-worker.rlaehrjs03.workers.dev', 'a.json', 10]);
     assert.strictEqual(parseArgs(['runs/x', '--api', 'http://localhost:9999']).api, 'http://localhost:9999');
 });
 

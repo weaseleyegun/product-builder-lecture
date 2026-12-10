@@ -2,7 +2,7 @@
 //
 //   node scripts/alias_apply.mjs <run_dir> [--approve FILE] [--api URL] [--apply] [--live] [--chunk N]
 //       기본은 DRY-RUN(서버가 검증만 하고 아무것도 쓰지 않는다). --apply 가 있어야 반영한다.
-//       --live 는 https://quiz-rank.com, 기본 대상은 http://127.0.0.1:8787(wrangler dev — 같은 .dev.vars 의 실제 DB 에 연결되므로 --apply 는 어디든 실제 반영이다).
+//       --live 는 운영 Worker(LIVE_API), 기본 대상은 http://127.0.0.1:8787(wrangler dev — 같은 .dev.vars 의 실제 DB 에 연결되므로 --apply 는 어디든 실제 반영이다).
 //       HIGH 별칭은 항상, LOW 별칭·표시 이름은 --approve 파일(approve.template.json 에서 "approve": true 로 바꾼 것)에 든 것만 보낸다.
 //   node scripts/alias_apply.mjs --rollback-sql <batch_id>
 //       alias_changes 를 읽어 되돌리는 SQL 만 출력한다(DB 쓰기 없음). 실행은 사람이 한다(Supabase SQL 편집기).
