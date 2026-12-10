@@ -162,3 +162,88 @@ def test_a_search_hit_about_something_else_is_not_official_support():
     other = EvidenceItem(id="wiki:2", source="ko_wikipedia", text="루트비히 판 베토벤: 작곡가. 안녕 디지몬", names=[])   # 곡을 언급하지 않는 문서
     res = run(raw("안녕 디지몬", ids=("wiki:2",)), evidence=[other, yt(1, "안녕 디지몬 OP", "채널A"), yt(2, "안녕 디지몬 풀버전", "채널B")], song=BTS)
     assert res.aliases[0].grade == "LOW" and res.aliases[0].sources == ["youtube_ko"]
+
+
+# ── 공식 유튜브 채널 근거 · 가수 이름 · 길이 (실제 5곡 시험에서 나온 문제) ──────
+PHONECERT = Song(key="10cm|phonecert", artist="10cm", title="Phonecert", priority=1)
+
+
+def oyt(i, title, channel):
+    return yt(i, title, channel).model_copy(update={"official": True})
+
+
+def check(song, alias, ev, known=None):
+    res = validate_output(song, LLMOutput(aliases=[raw(alias, ids=[e.id for e in ev])]), ev, known)
+    return (res.aliases[0] if res.aliases else None), reasons(res)
+
+
+def test_official_channel_pairing_allows_a_three_letter_high():
+    a, _ = check(PHONECERT, "폰서트", [oyt(1, "[MV] 10cm _ Phonecert (폰서트)", "1theK"), yt(2, "10CM - 폰서트 [가사/Lyrics]", "웅키")])
+    assert (a.grade, a.warnings) == ("HIGH", []) and "youtube_official" in a.sources
+
+
+def test_pairing_works_with_the_korean_title_first_and_apostrophes():
+    song = Song(key="2ne1|clapyourhands", artist="2NE1", title="Clap Your Hands", priority=1)
+    a, _ = check(song, "박수쳐", [oyt(1, "2NE1 - 박수쳐(CLAP YOUR HANDS) M/V", "2NE1"), yt(2, "투애니원 - 박수쳐", "MBCkpop")])
+    assert a.grade == "HIGH"
+    cant = Song(key="2ne1|cantnobody", artist="2NE1", title="Can't Nobody", priority=1)
+    a, _ = check(cant, "캔트 노바디", [oyt(1, "2NE1 - Can’t Nobody (캔트 노바디) M/V", "2NE1"), yt(2, "캔트 노바디", "b")])
+    assert a.grade == "HIGH"
+
+
+def test_official_channel_still_needs_a_second_channel():
+    a, _ = check(PHONECERT, "폰서트", [oyt(1, "10cm - Phonecert (폰서트)", "1theK"), oyt(2, "Phonecert (폰서트)", "1theK")])
+    assert a.grade == "LOW"
+
+
+def test_unofficial_pairing_stays_low():
+    a, _ = check(PHONECERT, "폰서트", [yt(1, "10cm - Phonecert (폰서트)", "a"), yt(2, "Phonecert (폰서트)", "b")])
+    assert (a.grade, a.warnings) == ("LOW", ["short_alias"])
+
+
+def test_official_title_without_the_pairing_stays_low():    # 메들리의 다른 곡, 함께 나온 다른 이름
+    for title in ("10CM - Phonecert + 그라데이션 + 봄이 좋냐", "10CM Phonecert LIVE (그라데이션)", "10CM - Phonecert 그라데이션"):
+        a, _ = check(PHONECERT, "그라데이션", [oyt(1, title, "1theK"), yt(2, "그라데이션", "b")])
+        assert a.grade == "LOW", title
+
+
+def test_pairing_ignores_a_longer_title_that_ends_with_this_one():
+    a, _ = check(BTS, "땅콩버터", [oyt(1, "Peanut Butter (땅콩버터)", "1theK"), yt(2, "땅콩버터", "b")])
+    assert a.grade == "LOW"
+
+
+def test_two_letter_alias_is_low_even_with_an_official_pairing():
+    a, _ = check(PHONECERT, "폰서", [oyt(1, "10cm - Phonecert (폰서)", "1theK"), yt(2, "폰서", "b")])
+    assert (a.grade, a.warnings) == ("LOW", ["short_alias"])
+
+
+def test_artist_name_paired_with_the_artist_in_a_title_is_dropped():
+    for title in ("10CM (십센치) - 폰서트", "1시간 l 십센치 (10CM) - 폰서트", "Phonecert (폰서트) - 10CM (십센치) x 누구", "[10PM LIVE] 십센치 (10CM) _ 폰서트"):
+        a, dropped = check(PHONECERT, "십센치", [yt(1, title, "a")])
+        assert a is None and dropped == {"십센치": "artist_alias"}, title
+
+
+def test_multiword_artist_name_is_dropped_and_not_suggested_for_display():
+    song = Song(key="straykids|x", artist="Stray Kids", title="X Title", priority=1)
+    ev = [yt(1, 'Stray Kids(스트레이 키즈) "X Title" M/V', "a")]
+    res = validate_output(song, LLMOutput(aliases=[raw("스트레이 키즈")], display_suggestion="스트레이 키즈"), ev, None)
+    assert reasons(res) == {"스트레이 키즈": "artist_alias"} and res.display is None
+
+
+def test_artist_filter_does_not_drop_the_songs_own_name():
+    a, dropped = check(PHONECERT, "폰서트", [yt(1, "10CM (십센치) - 폰서트 (Phonecert)", "a")])
+    assert a is not None and dropped == {}
+    a, dropped = check(PHONECERT, "폰서트", [yt(1, "10CM (폰서트)", "a"), yt(2, "Phonecert (폰서트)", "b")])   # 가수 옆에 곡명을 적은 영상
+    assert a is not None and dropped == {}
+
+
+def test_title_annotations_are_never_aliases():
+    for word in ("가사", "라이브", "한글자막", "뮤직비디오", "직캠", "커버"):
+        a, dropped = check(PHONECERT, word, [oyt(1, f"10cm - Phonecert ({word})", "1theK"), yt(2, f"Phonecert ({word})", "b")])
+        assert a is None and dropped == {word: "generic"}
+
+
+def test_same_title_by_the_same_artist_is_the_same_song():
+    ev = [oyt(1, "10cm - Phonecert (폰서트)", "1theK"), yt(2, "폰서트", "b")]
+    assert check(PHONECERT, "폰서트", ev, {"폰서트": "10cm|폰서트"})[0].grade == "HIGH"
+    assert check(PHONECERT, "폰서트", ev, {"폰서트": "10cmband|폰서트"})[0].warnings == ["same_as_other_song_title"]

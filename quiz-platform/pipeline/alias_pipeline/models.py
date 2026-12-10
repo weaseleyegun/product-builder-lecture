@@ -33,6 +33,7 @@ class EvidenceItem(BaseModel):
     # None 이면 text 전체를 쓴다. 빈 목록이면 이 항목은 근거가 아니다(곡을 언급하지 않는 검색 결과 등).
     names: list[str] | None = None
     group: str | None = None    # 같은 출처로 묶는 키(유튜브 채널): 같은 채널의 영상 여러 개는 한 곳으로 센다
+    official: bool = False      # 가수·소속사·유통사의 공식 유튜브 채널(배지로 확인)
     artist: str | None = None   # 근거 속 가수 표기(iTunes artistName): 별칭이 가수 이름이면 탈락시키는 데 쓴다
 
 

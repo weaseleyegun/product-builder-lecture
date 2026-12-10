@@ -33,10 +33,11 @@ class Http:
         self._clock = clock
         self._last: dict[str, float] = {}
 
-    def _cache_path(self, source: str, url: str, params: dict, headers: dict | None) -> Path | None:
+    def _cache_path(self, source: str, url: str, params: dict, headers: dict | None, cache_tag: str = "") -> Path | None:
         if not self._cache_dir:
             return None
-        raw = json.dumps([url, sorted((params or {}).items()), sorted((headers or {}).items())], ensure_ascii=False)
+        key = [url, sorted((params or {}).items()), sorted((headers or {}).items())]
+        raw = json.dumps(key + [cache_tag] if cache_tag else key, ensure_ascii=False)
         return self._cache_dir / source / (hashlib.sha1(raw.encode("utf-8")).hexdigest() + ".txt")
 
     def _throttle(self, source: str) -> None:
@@ -49,8 +50,8 @@ class Http:
         self._last[source] = self._clock()
 
     def _get(self, source: str, url: str, params: dict, headers: dict | None, parse: Callable[[str], Any],
-             extract: Callable[[str], str] | None = None) -> Any:
-        path = self._cache_path(source, url, params, headers)
+             extract: Callable[[str], str] | None = None, cache_tag: str = "") -> Any:
+        path = self._cache_path(source, url, params, headers, cache_tag)
         if path is not None and path.exists():
             try:
                 return parse(path.read_text(encoding="utf-8"))
@@ -74,8 +75,9 @@ class Http:
         return value
 
     def get_json(self, source: str, url: str, params: dict, headers: dict | None = None,
-                 extract: Callable[[str], str] | None = None) -> Any:
-        return self._get(source, url, params, headers, json.loads, extract)
+                 extract: Callable[[str], str] | None = None, cache_tag: str = "") -> Any:
+        """`cache_tag`: extract 가 뽑는 형식이 바뀌면 값을 바꿔 옛 캐시를 쓰지 않게 한다."""
+        return self._get(source, url, params, headers, json.loads, extract, cache_tag)
 
     def get_text(self, source: str, url: str, params: dict, headers: dict | None = None,
                  extract: Callable[[str], str] | None = None) -> str:

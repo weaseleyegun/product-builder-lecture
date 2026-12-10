@@ -111,3 +111,34 @@ def test_youtube_names_exclude_the_channel_and_group_by_channel():
     items = fetch_youtube(SONG, http_with(lambda req: httpx.Response(200, text=YT_HTML)))
     assert items[0].names == ["엘리제를 위하여 - 베토벤 (Für Elise)"] and items[0].group == "클래식 라이브러리"
     assert items[1].names == ["베토벤 엘리제를 위하여 피아노"] and items[1].group == "피아노TV"
+
+
+# ── 공식 채널 판별(배지) ────────────────────────────────────
+def page(*rows):
+    import json
+    vids = [{"videoRenderer": {"videoId": f"v{i}", "title": {"runs": [{"text": "엘리제"}]}, "ownerText": {"runs": [{"text": ch}]},
+                               "ownerBadges": [{"metadataBadgeRenderer": {"style": b}}] if b else []}} for i, (ch, b) in enumerate(rows)]
+    return "<script>var ytInitialData = " + json.dumps({"contents": vids}) + ";</script>"
+
+
+def test_official_needs_the_artist_badge_or_a_verified_known_label():
+    ARTIST, VERIFIED = "BADGE_STYLE_TYPE_VERIFIED_ARTIST", "BADGE_STYLE_TYPE_VERIFIED"
+    html = page(("2NE1", ARTIST), ("1theK (원더케이)", VERIFIED), ("1theK (원더케이)", None), ("웅키", VERIFIED), ("10CM_Official", None))
+    items = fetch_youtube(SONG, http_with(lambda req: httpx.Response(200, text=html)))
+    assert [i.official for i in items] == [True, True, False, False, False]
+
+
+def test_a_cache_written_before_badges_existed_is_not_reused(tmp_path):
+    calls = []
+
+    def handler(req):
+        calls.append(1)
+        return httpx.Response(200, text=page(("2NE1", "BADGE_STYLE_TYPE_VERIFIED_ARTIST")))
+
+    from alias_pipeline.evidence import query_for, youtube as y
+    http = http_with(handler, cache_dir=tmp_path)
+    http.get_json(y.SOURCE, y.URL, {"search_query": query_for(SONG), "hl": "ko", "gl": "KR"},
+                  headers={"Accept-Language": "ko-KR,ko;q=0.9"}, extract=lambda t: '[{"id":"old","title":"엘리제","channel":"2NE1"}]')
+    assert fetch_youtube(SONG, http)[0].official is True and len(calls) == 2
+    fetch_youtube(SONG, http)
+    assert len(calls) == 2

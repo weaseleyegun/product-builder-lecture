@@ -2,19 +2,64 @@
 
 탈락 사유(순서대로): too_short → generic → redundant → artist_only/artist_alias → not_in_evidence → quote_not_in_evidence → duplicate → cap.
 근거로 세는 문자열은 항목의 `names`(트랙명·문서 제목·리다이렉트·작품 별칭·영상 제목)뿐이다 — 가수·앨범·채널 이름은 세지 않는다(없으면 text 전체).
-등급: HIGH = 공식 소스(위키·MusicBrainz·iTunes) 1곳 이상 AND 서로 다른 유튜브 채널의 한국어 제목 K_YT 곳 이상, 경고가 없을 때. 그 외 근거가 있으면 LOW.
-경고(→ LOW 로 강등): short_alias(정규화 길이 < MIN_HIGH_LEN), same_as_other_song_title(다른 곡의 제목과 같은 문자열)."""
+등급: HIGH = 공식 근거(위키·MusicBrainz·iTunes, 또는 공식 유튜브 채널이 "원제 (별칭)" 으로 적은 제목) 1곳 이상 AND 서로 다른 유튜브 채널의 한국어 제목 K_YT 곳 이상, 경고가 없을 때. 그 외 근거가 있으면 LOW.
+경고(→ LOW 로 강등): short_alias(정규화 길이 < MIN_HIGH_LEN, 공식 채널이 적은 한국어 이름은 MIN_HIGH_LEN_OFFICIAL), same_as_other_song_title(다른 가수 곡의 제목과 같은 문자열)."""
 import re
+import unicodedata
 
-from .config import GENERIC_ALIASES, K_YT, MAX_ALIASES, MIN_HIGH_LEN
+from .config import GENERIC_ALIASES, K_YT, MAX_ALIASES, MIN_HIGH_LEN, MIN_HIGH_LEN_OFFICIAL
 from .models import (DropReason, DroppedAlias, EvidenceItem, LLMOutput, RawAlias, Song, ValidatedAlias,
                      ValidatedDisplay, ValidationResult)
-from .text import norm
+from .text import has_hangul, norm
 
 OFFICIAL = {"ko_wikipedia", "musicbrainz", "itunes_kr"}
 
 _PAREN = re.compile(r"\([^)]*\)|\[[^\]]*\]")
 _INNER = re.compile(r"\(([^)]*)\)")
+
+
+# 영상 제목을 나누는 기호. 낱말 속의 하이픈·작은따옴표(Butter-Fly, Can't)는 나누지 않는다.
+_SEP = re.compile(r"""[\[\]_|:"“”「」『』《》<>@,/+&~–—]|(?<!\w)-|-(?!\w)|(?<!\w)['‘’]|['‘’](?!\w)""")
+
+
+def _paren_pairs(text: str) -> list[tuple[str, str]]:
+    """제목 속 "앞 (안)" 을 (괄호 바로 앞 구절, 괄호 안) 으로. 예: '[MV] 10cm _ Phonecert (폰서트)' → ('Phonecert', '폰서트')."""
+    text = unicodedata.normalize("NFKC", text)
+    pairs = []
+    for m in _INNER.finditer(text):
+        segments = [s.strip() for s in _SEP.split(_INNER.sub("|", text[:m.start()])) if s.strip()]
+        if segments:
+            pairs.append((segments[-1], m.group(1)))
+    return pairs
+
+
+def _pairs_with_title(a: str, song: Song, item: EvidenceItem) -> bool:
+    """이 항목의 제목이 원제와 별칭을 '원제 (별칭)' 또는 '별칭 (원제)' 로 나란히 적었나. 앞 구절은 (가수명 +) 이름과 정확히 같아야 한다."""
+    titles, artist = set(_title_norms(song.title)), norm(song.artist)
+    for name in item.names or []:
+        for before, inner in _paren_pairs(name):
+            b, i = norm(before), norm(inner)
+            if (i == a and b in titles | {artist + t for t in titles}) or (i in titles and b in {a, artist + a}):
+                return True
+    return False
+
+
+def _pairs_with_artist(a: str, song: Song, item: EvidenceItem) -> bool:
+    """제목이 별칭을 가수의 다른 이름으로 적었나: '10CM (십센치)', '십센치 (10CM)'."""
+    artist = norm(song.artist)
+    for name in item.names or []:
+        for before, inner in _paren_pairs(name):
+            words = before.split()
+            tails = {norm(" ".join(words[k:])) for k in range(len(words))}   # 앞에 날짜 등이 붙어도("261208 10CM") 알아본다
+            i = norm(inner)
+            if artist and ((i == a and artist in tails) or (i == artist and a in tails)):
+                return True
+    return False
+
+
+def _is_artist_name(a: str, song: Song, evidence: list[EvidenceItem]) -> bool:
+    # 가수 옆에 곡명을 적은 제목("10CM (폰서트)") 때문에 진짜 곡명을 버리지 않도록, 원제와 짝지어진 이름은 제외한다.
+    return any(_pairs_with_artist(a, song, e) for e in evidence) and not any(_pairs_with_title(a, song, e) for e in evidence)
 
 
 def _title_norms(title: str) -> list[str]:
@@ -74,6 +119,8 @@ def validate_output(song: Song, out: LLMOutput, evidence: list[EvidenceItem],
     for raw in out.aliases:
         a = norm(raw.text)
         reason = _basic_problem(a, song, evidence_artists)
+        if reason is None and _is_artist_name(a, song, evidence):
+            reason = "artist_alias"
         sources: list[str] = []
         yt_hits = 0
         if reason is None:
@@ -88,13 +135,16 @@ def validate_output(song: Song, out: LLMOutput, evidence: list[EvidenceItem],
             dropped.append(DroppedAlias(text=raw.text, reason=reason))
             continue
         seen.add(a)
+        yt_official = any(e.official and _pairs_with_title(a, song, e) for e in evidence)
+        if yt_official:
+            sources = [*sources, "youtube_official"]
         warnings: list[str] = []
-        if len(a) < MIN_HIGH_LEN:
+        if len(a) < (MIN_HIGH_LEN_OFFICIAL if yt_official and has_hangul(a) else MIN_HIGH_LEN):
             warnings.append("short_alias")
         other = known_titles.get(a)
-        if other and other != song.key:
+        if other and other != song.key and other.split("|")[0] != song.key.split("|")[0]:   # 같은 가수의 같은 제목은 같은 곡이다
             warnings.append("same_as_other_song_title")
-        official = any(s in OFFICIAL for s in sources)
+        official = yt_official or any(s in OFFICIAL for s in sources)
         grade = "HIGH" if official and yt_hits >= K_YT and not warnings else "LOW"
         kept.append(ValidatedAlias(text=raw.text.strip(), grade=grade, sources=sources, yt_hits=yt_hits, warnings=warnings))
 
@@ -112,7 +162,7 @@ def _validate_display(song: Song, text: str | None, evidence: list[EvidenceItem]
     if not text:
         return None
     a = norm(text)
-    if _basic_problem(a, song, evidence_artists):
+    if _basic_problem(a, song, evidence_artists) or _is_artist_name(a, song, evidence):
         return None
     sources, _ = _support(a, evidence)
     return ValidatedDisplay(text=text.strip(), sources=sources) if sources else None
