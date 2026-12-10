@@ -1,4 +1,4 @@
-"""상수. DEFAULT_MODEL·K_YT 는 Task 9(모델 비교, P0 관문)에서 측정한 값으로 확정한다."""
+"""상수. DEFAULT_MODEL·K_YT 는 골든셋 48곡 모델 비교(docs/alias-pipeline/model-comparison.md, 2026-12-11)로 확정했다."""
 from pathlib import Path
 
 from .text import norm
