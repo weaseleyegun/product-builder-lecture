@@ -247,3 +247,25 @@ def test_same_title_by_the_same_artist_is_the_same_song():
     ev = [oyt(1, "10cm - Phonecert (폰서트)", "1theK"), yt(2, "폰서트", "b")]
     assert check(PHONECERT, "폰서트", ev, {"폰서트": "10cm|폰서트"})[0].grade == "HIGH"
     assert check(PHONECERT, "폰서트", ev, {"폰서트": "10cmband|폰서트"})[0].warnings == ["same_as_other_song_title"]
+
+
+# ── 골든셋에서 나온 제목 분석 결함 ─────────────────────────
+def test_titles_with_commas_or_ampersands_can_be_paired():
+    eyes = Song(key="태양|eyesnoselips", artist="태양", title="Eyes, Nose, Lips", priority=2)
+    a, _ = check(eyes, "눈, 코, 입", [oyt(1, "TAEYANG - 눈,코,입 (EYES, NOSE, LIPS) M/V", "BIGBANG"), yt(2, "눈, 코, 입", "b")])
+    assert a.grade == "HIGH"
+    you = Song(key="아이유|youi", artist="아이유", title="You & I", priority=2)
+    a, _ = check(you, "너랑 나", [oyt(1, "IU(아이유) _ YOU&I(너랑 나) (Performance ver.)", "1theK"), yt(2, "너랑 나", "b")])
+    assert a.grade == "HIGH"
+
+
+def test_the_original_title_in_parentheses_is_stripped_from_an_alias():
+    ev = [oyt(1, "10cm - 폰서트 (Phonecert)", "1theK"), yt(2, "폰서트 (Phonecert)", "b")]
+    res = validate_output(PHONECERT, LLMOutput(aliases=[raw(t, ids=["yt:1", "yt:2"], quote="폰서트 (Phonecert)") for t in ("폰서트 (Phonecert)", "폰서트", "Phonecert (폰서트)")]), ev, None)
+    assert [(a.text, a.grade) for a in res.aliases] == [("폰서트", "HIGH")]
+    assert all(d.reason == "duplicate" for d in res.dropped)
+
+
+def test_an_alias_without_hangul_is_dropped():
+    a, dropped = check(PHONECERT, "Wildflower", [yt(1, "Wildflower 라이브", "a")])
+    assert a is None and dropped == {"Wildflower": "not_korean"}

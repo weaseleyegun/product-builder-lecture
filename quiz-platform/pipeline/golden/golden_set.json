@@ -1,0 +1,539 @@
+[
+ {
+  "artist": "소녀시대",
+  "title": "Into The New World",
+  "accept": [
+   "다시 만난 세계",
+   "다만세"
+  ],
+  "reject": [
+   "소녀시대",
+   "걸스 제너레이션"
+  ],
+  "note": "K"
+ },
+ {
+  "artist": "소녀시대",
+  "title": "Genie",
+  "accept": [
+   "소원을 말해봐"
+  ],
+  "reject": [
+   "소녀시대",
+   "걸스 제너레이션"
+  ],
+  "note": "K"
+ },
+ {
+  "artist": "소녀시대",
+  "title": "Hoot",
+  "accept": [
+   "훗"
+  ],
+  "reject": [
+   "소녀시대"
+  ],
+  "note": "K"
+ },
+ {
+  "artist": "샤이니",
+  "title": "Replay",
+  "accept": [
+   "누난 너무 예뻐"
+  ],
+  "reject": [
+   "샤이니"
+  ],
+  "note": "K"
+ },
+ {
+  "artist": "샤이니",
+  "title": "Love Like Oxygen",
+  "accept": [
+   "산소 같은 너"
+  ],
+  "reject": [
+   "샤이니"
+  ],
+  "note": "K"
+ },
+ {
+  "artist": "엑소",
+  "title": "Growl",
+  "accept": [
+   "으르렁"
+  ],
+  "reject": [
+   "엑소"
+  ],
+  "note": "K"
+ },
+ {
+  "artist": "엑소",
+  "title": "Wolf",
+  "accept": [
+   "늑대와 미녀"
+  ],
+  "reject": [
+   "엑소"
+  ],
+  "note": "K"
+ },
+ {
+  "artist": "엑소",
+  "title": "Miracles in December",
+  "accept": [
+   "12월의 기적"
+  ],
+  "reject": [
+   "엑소"
+  ],
+  "note": "K"
+ },
+ {
+  "artist": "방탄소년단",
+  "title": "Spring Day",
+  "accept": [
+   "봄날"
+  ],
+  "reject": [
+   "방탄소년단"
+  ],
+  "note": "K"
+ },
+ {
+  "artist": "방탄소년단",
+  "title": "Blood Sweat & Tears",
+  "accept": [
+   "피 땀 눈물"
+  ],
+  "reject": [
+   "방탄소년단"
+  ],
+  "note": "K"
+ },
+ {
+  "artist": "방탄소년단",
+  "title": "Boy In Luv",
+  "accept": [
+   "상남자"
+  ],
+  "reject": [
+   "방탄소년단",
+   "작은 것들을 위한 시"
+  ],
+  "note": "K"
+ },
+ {
+  "artist": "방탄소년단",
+  "title": "Boy With Luv",
+  "accept": [
+   "작은 것들을 위한 시"
+  ],
+  "reject": [
+   "방탄소년단",
+   "상남자",
+   "할시"
+  ],
+  "note": "K"
+ },
+ {
+  "artist": "방탄소년단",
+  "title": "War of Hormone",
+  "accept": [
+   "호르몬 전쟁"
+  ],
+  "reject": [
+   "방탄소년단"
+  ],
+  "note": "K"
+ },
+ {
+  "artist": "블랙핑크",
+  "title": "As If It's Your Last",
+  "accept": [
+   "마지막처럼"
+  ],
+  "reject": [
+   "블랙핑크"
+  ],
+  "note": "K"
+ },
+ {
+  "artist": "블랙핑크",
+  "title": "PLAYING WITH FIRE",
+  "accept": [
+   "불장난"
+  ],
+  "reject": [
+   "블랙핑크"
+  ],
+  "note": "K"
+ },
+ {
+  "artist": "2NE1",
+  "title": "I Am the Best",
+  "accept": [
+   "내가 제일 잘 나가"
+  ],
+  "reject": [
+   "투애니원"
+  ],
+  "note": "K"
+ },
+ {
+  "artist": "빅뱅",
+  "title": "Lies",
+  "accept": [
+   "거짓말"
+  ],
+  "reject": [
+   "빅뱅"
+  ],
+  "note": "K"
+ },
+ {
+  "artist": "빅뱅",
+  "title": "Let's Not Fall in Love",
+  "accept": [
+   "우리 사랑하지 말아요"
+  ],
+  "reject": [
+   "빅뱅"
+  ],
+  "note": "K"
+ },
+ {
+  "artist": "태양",
+  "title": "Eyes, Nose, Lips",
+  "accept": [
+   "눈, 코, 입"
+  ],
+  "reject": [
+   "태양"
+  ],
+  "note": "K"
+ },
+ {
+  "artist": "태양",
+  "title": "Only Look at Me",
+  "accept": [
+   "나만 바라봐"
+  ],
+  "reject": [
+   "태양"
+  ],
+  "note": "K"
+ },
+ {
+  "artist": "지드래곤",
+  "title": "Crooked",
+  "accept": [
+   "삐딱하게"
+  ],
+  "reject": [
+   "지드래곤"
+  ],
+  "note": "K"
+ },
+ {
+  "artist": "아이유",
+  "title": "You & I",
+  "accept": [
+   "너랑 나"
+  ],
+  "reject": [
+   "아이유"
+  ],
+  "note": "K"
+ },
+ {
+  "artist": "아이유",
+  "title": "Twenty-three",
+  "accept": [
+   "스물셋"
+  ],
+  "reject": [
+   "아이유"
+  ],
+  "note": "K"
+ },
+ {
+  "artist": "레드벨벳",
+  "title": "Red Flavor",
+  "accept": [
+   "빨간 맛"
+  ],
+  "reject": [
+   "레드벨벳"
+  ],
+  "note": "K"
+ },
+ {
+  "artist": "마마무",
+  "title": "Starry Night",
+  "accept": [
+   "별이 빛나는 밤"
+  ],
+  "reject": [
+   "마마무"
+  ],
+  "note": "K"
+ },
+ {
+  "artist": "여자친구",
+  "title": "Rough",
+  "accept": [
+   "시간을 달려서"
+  ],
+  "reject": [
+   "여자친구"
+  ],
+  "note": "K"
+ },
+ {
+  "artist": "데이식스",
+  "title": "You Were Beautiful",
+  "accept": [
+   "예뻤어"
+  ],
+  "reject": [
+   "데이식스"
+  ],
+  "note": "K"
+ },
+ {
+  "artist": "걸스데이",
+  "title": "Expect",
+  "accept": [
+   "기대해"
+  ],
+  "reject": [
+   "걸스데이"
+  ],
+  "note": "K"
+ },
+ {
+  "artist": "Joe Hisaishi",
+  "title": "Always with Me",
+  "accept": [
+   "언제나 몇 번이라도"
+  ],
+  "reject": [
+   "히사이시 조",
+   "센과 치히로의 행방불명"
+  ],
+  "note": "O: 영화 제목은 곡명이 아님"
+ },
+ {
+  "artist": "Joe Hisaishi",
+  "title": "Merry-Go-Round of Life",
+  "accept": [
+   "인생의 회전목마"
+  ],
+  "reject": [
+   "히사이시 조",
+   "하울의 움직이는 성"
+  ],
+  "note": "O"
+ },
+ {
+  "artist": "Joe Hisaishi",
+  "title": "Carrying You",
+  "accept": [
+   "너를 태우고"
+  ],
+  "reject": [
+   "히사이시 조",
+   "천공의 성 라퓨타"
+  ],
+  "note": "O"
+ },
+ {
+  "artist": "Joe Hisaishi",
+  "title": "Princess Mononoke",
+  "accept": [
+   "모노노케 히메",
+   "원령공주"
+  ],
+  "reject": [
+   "히사이시 조"
+  ],
+  "note": "O"
+ },
+ {
+  "artist": "Judy Kuhn",
+  "title": "Colors of the Wind",
+  "accept": [
+   "바람의 빛깔"
+  ],
+  "reject": [
+   "포카혼타스",
+   "주디 쿤"
+  ],
+  "note": "O"
+ },
+ {
+  "artist": "Angela Lansbury",
+  "title": "Beauty and the Beast",
+  "accept": [
+   "미녀와 야수"
+  ],
+  "reject": [
+   "안젤라 랜스베리"
+  ],
+  "note": "O"
+ },
+ {
+  "artist": "Idina Menzel",
+  "title": "Let It Go",
+  "accept": [
+   "렛 잇 고",
+   "다 잊어"
+  ],
+  "reject": [
+   "겨울왕국",
+   "이디나 멘젤"
+  ],
+  "note": "O"
+ },
+ {
+  "artist": "Idina Menzel",
+  "title": "Into the Unknown",
+  "accept": [
+   "숨겨진 세상"
+  ],
+  "reject": [
+   "겨울왕국",
+   "겨울왕국 2",
+   "이디나 멘젤"
+  ],
+  "note": "O"
+ },
+ {
+  "artist": "Wada Koji",
+  "title": "Butter-Fly",
+  "accept": [
+   "안녕 디지몬"
+  ],
+  "reject": [
+   "와다 코지",
+   "디지몬",
+   "디지몬 어드벤처"
+  ],
+  "note": "X: 사용자 예시"
+ },
+ {
+  "artist": "和田薫",
+  "title": "時代を越える想い",
+  "accept": [
+   "시대를 초월한 마음"
+  ],
+  "reject": [
+   "와다 카오루",
+   "이누야샤"
+  ],
+  "note": "X: 사용자 예시"
+ },
+ {
+  "artist": "Beethoven",
+  "title": "Für Elise",
+  "accept": [
+   "엘리제를 위하여"
+  ],
+  "reject": [
+   "베토벤"
+  ],
+  "note": "X: 사용자 예시"
+ },
+ {
+  "artist": "高橋洋子",
+  "title": "残酷な天使のテーゼ",
+  "accept": [
+   "잔혹한 천사의 테제"
+  ],
+  "reject": [
+   "타카하시 요코",
+   "에반게리온"
+  ],
+  "note": "X"
+ },
+ {
+  "artist": "Beethoven",
+  "title": "Moonlight Sonata",
+  "accept": [
+   "월광 소나타",
+   "월광"
+  ],
+  "reject": [
+   "베토벤"
+  ],
+  "note": "X"
+ },
+ {
+  "artist": "WANDS",
+  "title": "世界が終るまでは",
+  "accept": [
+   "세상이 끝날 때까지는"
+  ],
+  "reject": [
+   "슬램덩크"
+  ],
+  "note": "X"
+ },
+ {
+  "artist": "Coldplay",
+  "title": "Speed of Sound",
+  "accept": [],
+  "reject": [
+   "콜드플레이"
+  ],
+  "note": "N"
+ },
+ {
+  "artist": "Kelly Clarkson",
+  "title": "Breakaway",
+  "accept": [],
+  "reject": [
+   "켈리 클락슨"
+  ],
+  "note": "N"
+ },
+ {
+  "artist": "Linkin Park",
+  "title": "Somewhere I Belong",
+  "accept": [],
+  "reject": [
+   "린킨 파크"
+  ],
+  "note": "N"
+ },
+ {
+  "artist": "Billie Eilish",
+  "title": "lovely",
+  "accept": [],
+  "reject": [
+   "빌리 아일리시",
+   "칼리드"
+  ],
+  "note": "N"
+ },
+ {
+  "artist": "OneRepublic",
+  "title": "Counting Stars",
+  "accept": [],
+  "reject": [
+   "원리퍼블릭"
+  ],
+  "note": "N"
+ },
+ {
+  "artist": "Arctic Monkeys",
+  "title": "R U Mine?",
+  "accept": [],
+  "reject": [
+   "악틱 몽키즈"
+  ],
+  "note": "N"
+ }
+]

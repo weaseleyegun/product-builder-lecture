@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 Source = Literal["ko_wikipedia", "musicbrainz", "itunes_kr", "youtube_ko"]
 Grade = Literal["HIGH", "LOW"]
 DropReason = Literal[
-    "too_short", "generic", "redundant", "artist_only", "artist_alias",
+    "too_short", "generic", "not_korean", "redundant", "artist_only", "artist_alias",
     "not_in_evidence", "quote_not_in_evidence", "duplicate", "cap",
 ]
 
