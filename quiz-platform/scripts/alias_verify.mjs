@@ -6,7 +6,7 @@ import dotenv from 'dotenv';
 import { createClient } from '@supabase/supabase-js';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { verifyChange } from './lib/alias_verify.mjs';
+import { fetchAllPages, verifyChange } from './lib/alias_verify.mjs';
 
 const batchId = process.argv[2];
 if (!batchId || !/^[A-Za-z0-9_-]{6,64}$/.test(batchId)) { console.error('사용: node scripts/alias_verify.mjs <batch_id>'); process.exit(2); }
@@ -19,9 +19,12 @@ const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSessio
 const { data: auth, error: loginError } = await sb.auth.signInWithPassword({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD });
 if (loginError || !auth || !auth.session) { console.error('관리자 로그인 실패'); process.exit(1); }
 
-const { data: logs, error } = await sb.from('alias_changes').select('question_id,prev_options,created_at')
-    .eq('batch_id', batchId).order('created_at', { ascending: true });
-if (error) { console.error('alias_changes 조회 실패:', error.message); process.exit(1); }
+let logs;
+try {
+    // id 로 순서를 한 번 더 고정해야 페이지 사이에 행이 빠지거나 겹치지 않는다.
+    logs = await fetchAllPages((from, to) => sb.from('alias_changes').select('question_id,prev_options,created_at')
+        .eq('batch_id', batchId).order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, to));
+} catch (e) { console.error('alias_changes 조회 실패:', e.message); process.exit(1); }
 
 // 문제마다 이 batch 의 첫 변경 전 상태와 비교한다(같은 batch 를 다시 반영해도 처음 상태 기준).
 const firstPrev = new Map();

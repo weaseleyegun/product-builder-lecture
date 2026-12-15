@@ -36,6 +36,8 @@ Register-ScheduledTask -TaskName 'QuizRank n8n' -Action $n8n -Trigger $trg -Sett
 ## 운영
 - 수동 실행: n8n 워크플로 화면에서 "수동 실행(5곡, 강제)" → Execute workflow (20시간 규칙 무시, 5곡).
 - 20시간 규칙: 최근 20시간 안에 끝난(succeeded/needs_review) 실행이 있으면 시작 시 실행은 건너뛴다(알림 없음).
+- 이미 실행 중(409)이면 조용히 끝낸다: 그 실행을 시작한 쪽이 결과를 알린다.
+- 계속 오류 나는 곡: 생성 오류가 3번 난 곡은 `auto/failures.json` 에 남고 더 이상 고르지 않는다. 그 곡 줄을 지우면 다음 실행에서 다시 시도한다.
 - 실행 기록: `docs/private/alias-runs/auto/runs.jsonl`, 처리한 곡: `auto/state.json`, 실행별 폴더: `auto-YYYYMMDD-HHMMSS/`.
 - 되돌리기: 실행 폴더의 `rollback.sql` 을 Supabase SQL 편집기에서 실행.
 - LOW 검토: 실행 폴더의 `review.md` 를 보고 `approve.template.json` 에서 승인 → `node scripts/alias_apply.mjs <폴더> --approve <폴더>\approve.template.json --live --apply`.

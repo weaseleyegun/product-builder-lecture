@@ -61,3 +61,10 @@ def test_write_review_writes_only_dryrun_new(tmp_path):
     assert "스프링" not in (tmp_path / "review.md").read_text(encoding="utf-8")
     assert json.loads((tmp_path / "approve.template.json").read_text(encoding="utf-8")) == [
         {"song_key": "방탄소년단|springday", "alias": "봄날", "approve": False}]
+
+
+def test_other_titles_include_catalog_songs_outside_the_batch():
+    catalog = [Song(key="스트레이키즈|천둥", artist="스트레이키즈", title="천둥", priority=2, questions=[])]
+    t = other_titles_from([res("스트레이키즈", "Thunderous", ("천둥", "LOW"))], catalog)
+    assert t["스트레이키즈"]["천둥"] == "스트레이키즈|천둥"
+    assert low_candidates([res("스트레이키즈", "Thunderous", ("천둥", "LOW"))], t) == []

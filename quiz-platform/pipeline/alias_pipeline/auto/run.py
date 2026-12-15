@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from ..models import EnrichResult, Song
 from ..pipeline import load_targets, read_results
 from .review import dryrun_added, low_candidates, other_titles_from, write_review
-from .state import load_state, mark_done, save_state, seed_from_runs, select_new
+from .state import MAX_FAILS, bump_fails, load_fails, load_state, mark_done, save_fails, save_state, seed_from_runs, select_new
 
 # 검증기 이상 징후 안전장치: 처리 곡 수 대비 HIGH 곡 비율이 이보다 크면 자동 반영하지 않는다(처리 곡이 RATIO_MIN_SONGS 이상일 때만).
 # 고정 곡 수 상한(처음 설계의 40곡)은 두지 않는다: 하루 300곡이면 정상 비율(P2 실측 14.6%)로도 40곡을 넘기 때문이다.
@@ -52,6 +52,7 @@ class RunSummary(BaseModel):
     rejected: int = 0
     low_review: int = 0
     errors: int = 0
+    gave_up: int = 0   # 이번 실행으로 오류 MAX_FAILS 번에 닿아 더 이상 고르지 않을 곡 수
     latency_mean_s: float | None = None
     latency_p95_s: float | None = None
     out_dir: str | None = None
@@ -69,6 +70,21 @@ def _applied_run_dirs(runs_dir: Path) -> list[Path]:
                   if d.is_dir() and not d.name.startswith("auto") and (any(d.glob("apply-apply-*.json")) or (d / "rollback.sql").exists()))
 
 
+def _past_results(runs_dir: Path, run_id: str) -> list[EnrichResult]:
+    """지난 실행(사람이 반영한 폴더 + 자동 실행 폴더)의 결과. LOW 검토에서 '다른 곡의 이름'을 거르는 데만 쓴다."""
+    dirs = set(_applied_run_dirs(runs_dir))
+    dirs |= {d for d in runs_dir.glob("auto-*") if d.is_dir() and d.name != run_id}
+    out: list[EnrichResult] = []
+    for d in sorted(dirs):
+        p = d / "results.jsonl"
+        if p.exists():
+            try:
+                out.extend(read_results(p))
+            except Exception:  # noqa: BLE001 — 깨진 옛 파일은 거르기 참고용이라 건너뛴다
+                continue
+    return out
+
+
 def _has_high(r: EnrichResult) -> bool:
     return any(a.grade == "HIGH" for a in r.aliases)
 
@@ -82,6 +98,7 @@ def run_auto(deps: Deps, *, runs_dir: Path, run_id: str, max_songs: int = 300,
     runs_dir = Path(runs_dir)
     auto_dir = runs_dir / "auto"
     state_path = auto_dir / "state.json"
+    fails_path = auto_dir / "failures.json"
     s = RunSummary(run_id=run_id, status="running", started_at=deps.now().isoformat(timespec="seconds"))
 
     def step(name: str) -> None:
@@ -92,7 +109,8 @@ def run_auto(deps: Deps, *, runs_dir: Path, run_id: str, max_songs: int = 300,
         step("targets")
         targets = load_targets(deps.export_targets())
         state = load_state(state_path) if state_path.exists() else seed_from_runs(_applied_run_dirs(runs_dir))
-        todo = select_new(targets, state, max_songs)
+        fails = load_fails(fails_path)
+        todo = select_new(targets, state, max_songs, fails)
         if not todo:
             save_state(state_path, state)
             s.status = "succeeded"
@@ -129,7 +147,7 @@ def run_auto(deps: Deps, *, runs_dir: Path, run_id: str, max_songs: int = 300,
                     raise StepFailed("verify", f"{len(v['failed'])}문제 검증 실패: " + json.dumps(v["failed"][:3], ensure_ascii=False))
 
             step("review")
-            rows = low_candidates(results, other_titles_from(results))
+            rows = low_candidates(results, other_titles_from(results + _past_results(runs_dir, run_id), targets))
             added: set[tuple[str, str]] = set()
             if rows:
                 approve = out_dir / "approve.dryrun.json"
@@ -141,6 +159,9 @@ def run_auto(deps: Deps, *, runs_dir: Path, run_id: str, max_songs: int = 300,
             # 검토 필요여도 '처리함'으로 기록한다: HIGH 는 이 폴더에서 사람이 검토·반영하고(README), 다음 실행은 뒤의 곡으로 넘어간다.
             step("state")
             save_state(state_path, mark_done(state, results))
+            new_fails = bump_fails(fails, results)
+            s.gave_up = sum(1 for k, n in new_fails.items() if n >= MAX_FAILS and fails.get(k, 0) < MAX_FAILS)
+            save_fails(fails_path, new_fails)
             s.status = "needs_review" if guard else "succeeded"
     except StepFailed as e:
         s.status, s.step, s.error = "failed", e.step, e.detail[:500]

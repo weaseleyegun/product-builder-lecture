@@ -6,10 +6,11 @@
 import json
 import re
 from pathlib import Path
+from typing import Iterable
 
 from pydantic import BaseModel, Field
 
-from ..models import EnrichResult
+from ..models import EnrichResult, Song
 from ..text import norm
 
 _FRAGMENT = re.compile(r"[|'\"‘’“”()\[\]【】「」『』:/–—#]| - ")
@@ -27,8 +28,9 @@ class LowRow(BaseModel):
     questions: int = 0
 
 
-def other_titles_from(results: list[EnrichResult]) -> dict[str, dict[str, str]]:
-    """가수(정규화) → {곡 제목·HIGH 별칭(정규화) → 곡 키}."""
+def other_titles_from(results: list[EnrichResult], catalog: Iterable[Song] = ()) -> dict[str, dict[str, str]]:
+    """가수(정규화) → {곡 제목·HIGH 별칭(정규화) → 곡 키}. results 는 이번 배치와 지난 실행 결과,
+    catalog 는 전체 대상 곡(이번 배치에 없는 곡 제목도 '다른 곡'으로 거르기 위해)."""
     out: dict[str, dict[str, str]] = {}
     for r in results:
         m = out.setdefault(norm(r.song.artist), {})
@@ -36,6 +38,8 @@ def other_titles_from(results: list[EnrichResult]) -> dict[str, dict[str, str]]:
         for a in r.aliases:
             if a.grade == "HIGH":
                 m.setdefault(norm(a.text), r.song.key)
+    for song in catalog:
+        out.setdefault(norm(song.artist), {}).setdefault(norm(song.title), song.key)
     return out
 
 

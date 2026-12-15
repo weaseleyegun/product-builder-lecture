@@ -41,3 +41,14 @@ export function verifyChange({ questionId, prevOptions, liveOptions, quizRows })
     }
     return { ok: problems.length === 0, problems };
 }
+
+// Supabase(PostgREST)는 한 번에 최대 1000행만 돌려준다. page(from, to) 를 1000행씩 불러 빈·덜 찬 페이지가 나올 때까지 모은다.
+export async function fetchAllPages(page, size = 1000) {
+    const out = [];
+    for (let from = 0; ; from += size) {
+        const { data, error } = await page(from, from + size - 1);
+        if (error) throw new Error(error.message || String(error));
+        out.push(...data);
+        if (data.length < size) return out;
+    }
+}

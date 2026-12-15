@@ -40,3 +40,18 @@ def test_save_then_load_roundtrip(tmp_path):
     save_state(p, {"k": ["q2", "q1"]})
     assert load_state(p) == {"k": ["q1", "q2"]}
     assert json.loads(p.read_text(encoding="utf-8")) == {"k": ["q1", "q2"]}
+
+
+def test_select_new_skips_songs_that_failed_too_often():
+    from alias_pipeline.auto.state import MAX_FAILS
+    targets = [Song(key=k, artist="a", title=k, priority=1, questions=[QuestionRef(id="q", quiz_id="z")]) for k in ("bad", "ok")]
+    assert [x.key for x in select_new(targets, {}, 300, {"bad": MAX_FAILS})] == ["ok"]
+    assert [x.key for x in select_new(targets, {}, 300, {"bad": MAX_FAILS - 1})] == ["bad", "ok"]
+
+
+def test_bump_fails_counts_errors_and_clears_successes():
+    from alias_pipeline.auto.state import bump_fails
+    q = [QuestionRef(id="q", quiz_id="z")]
+    bad = EnrichResult(song=Song(key="bad", artist="a", title="b", priority=1, questions=q), model="m", error="json")
+    ok = EnrichResult(song=Song(key="ok", artist="a", title="o", priority=1, questions=q), model="m")
+    assert bump_fails({"bad": 1, "ok": 2, "other": 1}, [bad, ok]) == {"bad": 2, "other": 1}

@@ -47,3 +47,17 @@ test('verifyChange fails when the alias was already accepted before (no effect)'
     const r = verifyChange({ questionId: 'q1', prevOptions: prev, liveOptions: live, quizRows: quizRows(live) });
     assert.ok(r.problems.includes('already_accepted:러브송'), r.problems.join());
 });
+
+test('fetchAllPages reads past the 1000-row page limit', async () => {
+    const { fetchAllPages } = await import('../scripts/lib/alias_verify.mjs');
+    const rows = Array.from({ length: 2500 }, (_, i) => ({ i }));
+    const calls = [];
+    const out = await fetchAllPages(async (from, to) => { calls.push([from, to]); return { data: rows.slice(from, to + 1), error: null }; });
+    assert.strictEqual(out.length, 2500);
+    assert.deepStrictEqual(calls, [[0, 999], [1000, 1999], [2000, 2999]]);
+});
+
+test('fetchAllPages throws the page error', async () => {
+    const { fetchAllPages } = await import('../scripts/lib/alias_verify.mjs');
+    await assert.rejects(fetchAllPages(async () => ({ data: null, error: { message: 'boom' } })), /boom/);
+});

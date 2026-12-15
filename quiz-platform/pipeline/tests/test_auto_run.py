@@ -152,3 +152,20 @@ def test_state_seeded_from_applied_runs_on_first_run(tmp_path):
 
 def test_summary_is_json_serializable():
     assert RunSummary(run_id="r", status="running", step="enrich", started_at="t").model_dump_json()
+
+
+def test_low_review_drops_alias_that_an_earlier_run_gave_another_song(tmp_path):
+    past = tmp_path / "runs" / "auto-20261215-040000"
+    past.mkdir(parents=True)
+    (past / "results.jsonl").write_text(result(1, ("소리꾼", "HIGH")).model_dump_json() + "\n", encoding="utf-8")
+    save_state(tmp_path / "runs" / "auto" / "state.json", {"a|t1": ["q1"]})
+    s = run(tmp_path, FakeDeps(tmp_path, 2, {0: result(0, ("소리꾼", "LOW"))}))
+    assert (s.songs, s.low_review) == (1, 0)
+
+
+def test_songs_that_keep_failing_are_given_up_after_three_runs(tmp_path):
+    bad = EnrichResult(song=song(0), model="m", error="json")
+    summaries = [run(tmp_path, FakeDeps(tmp_path, 2, {0: bad})) for _ in range(3)]
+    assert [s.gave_up for s in summaries] == [0, 0, 1]
+    deps = FakeDeps(tmp_path, 2, {0: bad})
+    assert run(tmp_path, deps).songs == 0 and "enrich" not in deps.calls
