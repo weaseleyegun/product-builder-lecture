@@ -17,7 +17,7 @@ def sweep(deps, runs_dir: Path, run_id: str, *, max_audit: int | None) -> AuditO
         raise RuntimeError("서비스가 실행 중입니다(auto/current.json). 끝난 뒤에 다시 하세요.")
     videos = load_videos(deps.export_targets())
     cap = len(videos) if max_audit is None else max_audit
-    return run_audit_pass(deps, videos, auto_dir, runs_dir / run_id, cap) or AuditOutcome()
+    return run_audit_pass(deps, videos, auto_dir, auto_dir / run_id, cap) or AuditOutcome()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -39,7 +39,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     avg = f"{o.llm_seconds / o.llm_calls:.1f}s" if o.llm_calls else "-"
     print(f"{run_id}: audited={o.audited} llm_calls={o.llm_calls} avg_llm={avg} "
-          f"new_suspects={len(o.new_suspects)} dead={o.dead} held={o.held} → {RUNS_DIR / run_id}")
+          f"new_suspects={len(o.new_suspects)} dead={o.dead} held={o.held} → {RUNS_DIR / 'auto' / run_id}")
     return 0
 
 

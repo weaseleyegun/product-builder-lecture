@@ -154,5 +154,5 @@ def test_sweep_all_ignores_the_daily_cap(tmp_path):
     from alias_pipeline.auto.audit_cli import sweep
     assert sweep(SweepDeps(tmp_path, 5), tmp_path / "r1", "s", max_audit=None).audited == 5
     assert sweep(SweepDeps(tmp_path, 5), tmp_path / "r2", "s", max_audit=2).audited == 2
-    assert (tmp_path / "r1" / "s" / "audit.json").exists()
+    assert (tmp_path / "r1" / "auto" / "s" / "audit.json").exists()
     assert (tmp_path / "r1" / "auto" / "audit_state.json").exists()
