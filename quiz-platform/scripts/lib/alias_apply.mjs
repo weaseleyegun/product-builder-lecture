@@ -123,3 +123,21 @@ export function tallyResults(chunks) {
     }
     return { statuses, reasons };
 }
+
+// 운영 Worker 가 가끔 Cloudflare 503 을 돌려준다(같은 요청을 다시 보내면 성공). 서버 반영은 멱등(이미 있는 별칭은 unchanged)이라
+// 5xx·429·연결 오류는 지수 대기 후 다시 보낸다. 4xx(인증·검증 오류)는 다시 보내도 같으므로 그대로 돌려준다.
+export async function postWithRetry(url, init, { fetchFn = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), retries = 4, baseDelayMs = 2000 } = {}) {
+    for (let attempt = 0; ; attempt++) {
+        let res;
+        try {
+            res = await fetchFn(url, init);
+        } catch (e) {
+            if (attempt >= retries) throw e;
+            await sleep(baseDelayMs * 2 ** attempt);
+            continue;
+        }
+        const transient = res.status >= 500 || res.status === 429;
+        if (!transient || attempt >= retries) return res;
+        await sleep(baseDelayMs * 2 ** attempt);
+    }
+}

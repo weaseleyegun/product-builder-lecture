@@ -3,7 +3,8 @@
 탈락 사유(순서대로): too_short → generic → redundant → not_korean(한글 없음) → artist_only/artist_alias → not_in_evidence → quote_not_in_evidence → duplicate → cap.
 근거로 세는 문자열은 항목의 `names`(트랙명·문서 제목·리다이렉트·작품 별칭·영상 제목)뿐이다 — 가수·앨범·채널 이름은 세지 않는다(없으면 text 전체).
 등급: HIGH = 공식 근거(위키·MusicBrainz·iTunes, 또는 공식 유튜브 채널이 "원제 (별칭)" 으로 적은 제목) 1곳 이상 AND 서로 다른 유튜브 채널의 한국어 제목 K_YT 곳 이상, 경고가 없을 때. 그 외 근거가 있으면 LOW.
-경고(→ LOW 로 강등): short_alias(정규화 길이 < MIN_HIGH_LEN, 공식 채널이 적은 한국어 이름은 MIN_HIGH_LEN_OFFICIAL), same_as_other_song_title(다른 가수 곡의 제목과 같은 문자열)."""
+경고(→ LOW 로 강등): short_alias(정규화 길이 < MIN_HIGH_LEN, 공식 채널이 적은 한국어 이름은 MIN_HIGH_LEN_OFFICIAL), same_as_other_song_title(다른 가수 곡의 제목과 같은 문자열),
+looks_like_credit("리노 & 승민" 처럼 괄호 속 참여 멤버 이름), meta_text("1월 선정곡"·"Live ver." 처럼 곡 이름이 아닌 부가 설명)."""
 import re
 import unicodedata
 
@@ -23,6 +24,13 @@ _SEP = re.compile(r"""[\[\]_|:"“”「」『』《》<>@/+~–—]|(?<!\w)-|-(
 
 
 _CREDIT = re.compile(r"\s*\((?:with|feat|ft|featuring|prod)\b[^()]*\)", re.IGNORECASE)   # "(With 오혁)"·"(Feat. …)"
+
+# 괄호 속 참여 멤버("CINEMA (리노 & 승민)"): 2~3자 한글 이름을 & · x · × 로 이은 것. 쉼표는 진짜 제목('눈, 코, 입')에 쓰이므로 보지 않는다.
+_MEMBER_CREDIT = re.compile(r"[가-힣]{2,3}(?:\s*(?:&|×|\bx\b|\bX\b)\s*[가-힣]{2,3})+")
+# 곡 이름이 아니라 영상·음원의 부가 설명에 쓰는 말("Hidden Track No.V 1월 선정곡", "Live ver.").
+_META = re.compile(r"선정곡|수록곡|타이틀곡|히든\s*트랙|hidden\s*track|뮤직\s*비디오|선공개|티저|teaser|\bm/?v\b|\bver\b|버전|리믹스|remix|"
+                   r"\binst\b|instrumental|반주|\blive\b|\bofficial\b|\baudio\b|lyrics|full\s*version|직캠|fancam", re.IGNORECASE)
+_EDGE_QUOTES = "'\"‘’“”`"
 
 
 def _paren_pairs(text: str) -> list[tuple[str, str]]:
@@ -79,8 +87,8 @@ def _strip_title(text: str, song: Song) -> str:
         titles = set(_title_norms(song.title))
         for kept, other in (m.groups(), m.groups()[::-1]):
             if norm(other) in titles:
-                return kept.strip()
-    return text.strip()
+                return kept.strip().strip(_EDGE_QUOTES).strip()
+    return text.strip().strip(_EDGE_QUOTES).strip()   # 영상 제목에서 따옴표 한쪽만 딸려 온 것("널 붙잡을 노래'")
 
 
 def _basic_problem(a: str, song: Song, evidence_artists: list[str] | None = None) -> DropReason | None:
@@ -172,6 +180,10 @@ def validate_output(song: Song, out: LLMOutput, evidence: list[EvidenceItem],
         other = known_titles.get(a)
         if other and other != song.key and other.split("|")[0] != song.key.split("|")[0]:   # 같은 가수의 같은 제목은 같은 곡이다
             warnings.append("same_as_other_song_title")
+        if _MEMBER_CREDIT.fullmatch(text):
+            warnings.append("looks_like_credit")
+        if _META.search(text):
+            warnings.append("meta_text")
         official = yt_official or _official_support(a, song, evidence)
         grade = "HIGH" if official and yt_hits >= K_YT and not warnings else "LOW"
         kept.append(ValidatedAlias(text=text, grade=grade, sources=sources, yt_hits=yt_hits, warnings=warnings))

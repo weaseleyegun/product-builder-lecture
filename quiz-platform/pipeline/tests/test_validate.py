@@ -172,8 +172,8 @@ def oyt(i, title, channel):
     return yt(i, title, channel).model_copy(update={"official": True})
 
 
-def check(song, alias, ev, known=None):
-    res = validate_output(song, LLMOutput(aliases=[raw(alias, ids=[e.id for e in ev])]), ev, known)
+def check(song, alias, ev, known=None, quote=None):
+    res = validate_output(song, LLMOutput(aliases=[raw(alias, ids=[e.id for e in ev], quote=quote)]), ev, known)
     return (res.aliases[0] if res.aliases else None), reasons(res)
 
 
@@ -302,3 +302,41 @@ def test_featuring_credits_are_stripped_and_do_not_block_pairing():
     for t in ("사랑이 잘 (With 오혁)", "사랑이 잘 (Feat. 오혁)", "사랑이 잘"):
         res = validate_output(song, LLMOutput(aliases=[raw(t, ids=["yt:1", "yt:2"], quote="사랑이 잘 (With 오혁)")]), ev, None)
         assert [(a.text, a.grade) for a in res.aliases] == [("사랑이 잘", "HIGH")], t
+
+
+# ── 한글 가수명 1,062곡 실행에서 사람이 걸러낸 HIGH ─────────────
+def test_a_unit_member_credit_in_parentheses_is_not_high():
+    # "CINEMA (리노 & 승민)" 의 괄호는 한국어 제목이 아니라 부른 멤버다.
+    song = Song(key="스트레이키즈|cinema", artist="스트레이 키즈", title="Cinema", priority=2)
+    ev = [oyt(1, 'Stray Kids(스트레이 키즈) "CINEMA (리노 & 승민)" Video', "Stray Kids"), yt(2, "CINEMA (리노 & 승민)", "b"), itunes(1, "CINEMA (리노 & 승민)", "Stray Kids")]
+    a, _ = check(song, "리노 & 승민", ev)
+    assert a.grade == "LOW" and "looks_like_credit" in a.warnings
+
+
+def test_a_release_note_in_parentheses_is_not_high():
+    song = Song(key="잔나비|she", artist="잔나비", title="She", priority=2)
+    ev = [oyt(1, "[MV] JANNABI(잔나비) _ She (Hidden Track No.V 1월 선정곡)", "1theK"), yt(2, "She (Hidden Track No.V 1월 선정곡)", "b")]
+    a, _ = check(song, "Hidden Track No.V 1월 선정곡", ev)
+    assert a.grade == "LOW" and "meta_text" in a.warnings
+
+
+def test_stray_quotes_around_an_alias_are_removed():
+    song = Song(key="비|lovesong", artist="비", title="Love Song", priority=2)
+    ev = [oyt(1, "RAIN - 널 붙잡을 노래' (Love Song) MV Full version", "RAIN's Official Channel"), yt(2, "널 붙잡을 노래", "b")]
+    a, _ = check(song, "널 붙잡을 노래'", ev, quote="널 붙잡을 노래'")
+    assert (a.text, a.grade) == ("널 붙잡을 노래", "HIGH")
+
+
+def test_real_titles_with_ampersand_or_numbers_stay_high():
+    # 규칙이 진짜 제목을 막지 않는지: '너랑 나'(You & I)·'12월의 기적'·'벌써 12시'
+    for title, alias, ytitle in (("Miracles in December", "12월의 기적", "EXO '12월의 기적 (Miracles in December)' MV"),
+                                 ("Gotta Go", "벌써 12시", "CHUNG HA 청하 '벌써 12시 (Gotta Go)' MV")):
+        song = Song(key="x|" + norm(title), artist="가수", title=title, priority=2)
+        a, _ = check(song, alias, [oyt(1, ytitle, "공식"), yt(2, alias, "b")])
+        assert a.grade == "HIGH", alias
+
+
+def test_a_four_letter_transliteration_with_ampersand_is_not_a_member_credit():
+    song = Song(key="보아|copy&paste", artist="보아", title="Copy & Paste", priority=2)
+    a, _ = check(song, "카피 & 페이스트", [yt(1, "카피 & 페이스트", "a")])
+    assert "looks_like_credit" not in a.warnings

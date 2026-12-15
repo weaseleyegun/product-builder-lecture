@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { buildItems, chunk, rollbackSql, parseArgs, tallyResults, pairResults } from '../scripts/lib/alias_apply.mjs';
+import { buildItems, chunk, rollbackSql, parseArgs, tallyResults, pairResults, postWithRetry } from '../scripts/lib/alias_apply.mjs';
 
 const song = (key, qids) => ({ key, artist: 'A', title: 'T', priority: 2, questions: qids.map((id) => ({ id, quiz_id: 'z1' })) });
 const alias = (text, grade, sources = ['ko_wikipedia'], yt = 2) => ({ text, grade, sources, yt_hits: yt, warnings: [] });
@@ -108,4 +108,33 @@ test('pairResults pairs every request item with the server result in order (I9)'
         { question_id: 'q3', kind: 'aliases', status: 'not_found' },
     ]);
     assert.deepStrictEqual(pairResults([[{ question_id: 'q9', kind: 'aliases' }]], [[]]), [{ question_id: 'q9', kind: 'aliases', status: 'no_response' }]);
+});
+
+test('postWithRetry retries 503 and connection errors, then returns the success', async () => {
+    const seq = [new Error('ECONNRESET'), { status: 503 }, { status: 200 }];
+    const calls = [];
+    const waits = [];
+    const fakeFetch = async (url, init) => { calls.push(url); const s = seq.shift(); if (s instanceof Error) throw s; return { ok: s.status < 400, status: s.status }; };
+    const res = await postWithRetry('http://x/api', { method: 'POST' }, { fetchFn: fakeFetch, sleep: async (ms) => waits.push(ms), retries: 3, baseDelayMs: 100 });
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(calls.length, 3);
+    assert.deepStrictEqual(waits, [100, 200]);
+});
+
+test('postWithRetry does not retry 4xx (auth or validation errors are final)', async () => {
+    let n = 0;
+    const res = await postWithRetry('http://x', {}, { fetchFn: async () => { n++; return { ok: false, status: 401 }; }, sleep: async () => {}, retries: 3 });
+    assert.strictEqual(res.status, 401);
+    assert.strictEqual(n, 1);
+});
+
+test('postWithRetry gives up after the retry budget and returns the last 5xx', async () => {
+    let n = 0;
+    const res = await postWithRetry('http://x', {}, { fetchFn: async () => { n++; return { ok: false, status: 503 }; }, sleep: async () => {}, retries: 2 });
+    assert.strictEqual(res.status, 503);
+    assert.strictEqual(n, 3);
+});
+
+test('postWithRetry rethrows the connection error when every attempt fails to connect', async () => {
+    await assert.rejects(postWithRetry('http://x', {}, { fetchFn: async () => { throw new Error('ENOTFOUND'); }, sleep: async () => {}, retries: 1 }), /ENOTFOUND/);
 });

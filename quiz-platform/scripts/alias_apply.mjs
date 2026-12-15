@@ -13,7 +13,7 @@ import { createClient } from '@supabase/supabase-js';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildItems, chunk, rollbackSql, parseArgs, tallyResults, pairResults } from './lib/alias_apply.mjs';
+import { buildItems, chunk, rollbackSql, parseArgs, tallyResults, pairResults, postWithRetry } from './lib/alias_apply.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const USAGE = '사용: node scripts/alias_apply.mjs <run_dir> [--approve FILE] [--api URL] [--apply] [--live] [--chunk N]\n      node scripts/alias_apply.mjs --rollback-sql <batch_id>';
@@ -54,11 +54,11 @@ const responses = [];
 for (const [i, c] of chunks.entries()) {
     let res;
     try {
-        res = await fetch(`${opts.api}/api/admin/aliases/apply`, {
+        res = await postWithRetry(`${opts.api}/api/admin/aliases/apply`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
             body: JSON.stringify({ batch_id: batchId, model, dry_run: !opts.apply, items: c }),
-        });
+        }, { sleep: (ms) => { process.stdout.write(`  요청 ${i + 1} 재시도 대기 ${ms / 1000}s\r`); return new Promise((r) => setTimeout(r, ms)); } });
     } catch (e) { console.error(`요청 ${i + 1}/${chunks.length} 실패(연결): ${e.message}`); process.exit(1); }
     if (!res.ok) { console.error(`요청 ${i + 1}/${chunks.length} 실패: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`); process.exit(1); }
     responses.push((await res.json()).results);

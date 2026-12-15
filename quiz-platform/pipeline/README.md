@@ -44,6 +44,9 @@ node scripts/alias_targets.mjs                                          # → do
 # 4) 반영 — 기본은 DRY-RUN(서버가 검증만). --apply 가 있어야 실제 반영, --live 는 운영 Worker
 node scripts/alias_apply.mjs docs/private/alias-runs/<폴더>                 # dry-run
 node scripts/alias_apply.mjs docs/private/alias-runs/<폴더> --apply --live  # HIGH 별칭만 실제 반영
+#    운영 Worker 가 가끔 Cloudflare 503 을 돌려주므로 5xx·429·연결 오류는 2·4·8·16초 기다렸다가 다시 보낸다(반영이 멱등이라 안전).
+#    그래도 멈추면 같은 명령을 다시 실행하면 된다 — 이미 들어간 별칭은 unchanged 로 건너뛴다.
+#    HIGH 를 사람이 빼야 하면 run 폴더를 복사해 그 곡의 grade 를 LOW 로 바꾼 뒤 그 폴더로 반영한다(폴더 이름이 batch_id).
 
 # 5) 되돌리기 — alias_changes 에서 되돌리는 SQL 을 출력만 한다(실행은 사람이 Supabase SQL 편집기에서)
 node scripts/alias_apply.mjs --rollback-sql <batch_id>
