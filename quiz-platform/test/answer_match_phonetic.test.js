@@ -128,6 +128,8 @@ test('the new rules do not accept other words', () => {
     no('오렌지', 'Orbit');
     no('카르마', 'Karaoke');
     no('아폴로지', 'Applause');
+    no('비너', 'Venus');                      // 끝의 s 는 사전의 복수형일 때만 생략할 수 있다
+    no('보너', 'Bonus');
     no('러브 바이츠', 'Love Bites', ['Love Bites', 'Love Bits']);
     no('머라이어 캐리', 'All I Want for Christmas Is You');  // 가수 이름은 정답이 아니다
 });

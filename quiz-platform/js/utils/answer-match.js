@@ -257,13 +257,21 @@
         return out;
     }
     // 영어 정답 쪽 변형: ㅇ 받침 뒤 ㅋ 생략(Thanks=땡스), ts=츠(It's=잇츠), 끝의 z 소리=스(News=뉴스), 끝의 복수 s 생략(Waves=웨이브)
-    function titleVariants(s0, latinEndsWithS) {
+    function titleVariants(s0, latinEndsWithS, plural) {
         var out = [s0, s0.replace(/QK/g, 'Q'), s0.replace(/TS/g, 'J')];
-        if (latinEndsWithS && /[JS][^A-Z]*$/.test(s0)) {
-            out.push(s0.replace(/J([^A-Z]*)$/, 'S$1'));
-            out.push(s0.replace(/[JS]([^A-Z]*)$/, '$1'));
-        }
+        if (latinEndsWithS && /J[^A-Z]*$/.test(s0)) out.push(s0.replace(/J([^A-Z]*)$/, 'S$1'));
+        if (plural && /[JS][^A-Z]*$/.test(s0)) out.push(s0.replace(/[JS]([^A-Z]*)$/, '$1'));
         return out;
+    }
+    // 마지막 낱말이 사전의 복수형(단수형 발음 + s/z 소리)인가: Waves·Animals·News 는 예, Christmas·Princess·Venus 는 아니오
+    function endsWithPlural(text) {
+        var d = getPhonDict(), m = /([A-Za-z]+)\W*$/.exec(String(text));
+        if (!d || !m) return false;
+        var w = m[1].toLowerCase();
+        if (d[w] === undefined || !/s$/.test(w)) return false;
+        return [w.slice(0, -1), w.slice(0, -2)].some(function (b) {
+            return b && d[b] !== undefined && ['S', 'J', 'jJ', 'cJ'].some(function (t) { return d[w] === d[b] + t; });
+        });
     }
 
     // 정답(여러 표기 후보 중 영어가 든 것)과 한글 입력의 발음 뼈대 차이: { d: 자음 편집거리, cost: 모음 비용|null(모음 정보 없음), v: 영어 모음 수, n: 자음 수 } 또는 null
@@ -273,7 +281,7 @@
             var uC = consOf(us), uK = us.replace(/[^0-9]/g, '');
             variants(title).forEach(function (v) {
                 if (!/[A-Za-z]/.test(v)) return;
-                titleVariants(seqOf(v), /[A-Za-z]s\W*$/i.test(v)).forEach(function (s) {
+                titleVariants(seqOf(v), /[A-Za-z]s\W*$/i.test(v), endsWithPlural(v)).forEach(function (s) {
                     var c = consOf(s);
                     if (c.length < 1 || uC.length < 1) return;
                     var d = lev(uC, c);
