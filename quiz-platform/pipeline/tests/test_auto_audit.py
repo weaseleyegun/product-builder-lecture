@@ -184,3 +184,40 @@ def test_state_is_saved_only_after_result_files_are_written(tmp_path, monkeypatc
     with pytest.raises(OSError):
         audit_mod.run_audit_pass(deps, videos, tmp_path / "auto", tmp_path / "out", 10)
     assert not (tmp_path / "auto" / "audit_state.json").exists()  # 파일 쓰기 실패 -> 상태는 그대로(다음에 다시 점검)
+
+
+def test_human_ok_entry_is_never_selected_while_answer_and_video_match():
+    from alias_pipeline.auto.audit import select_audit
+    a, b = vq(1), vq(2)
+    ok = {"q1": {"answer": a.answer, "video_id": a.video_id}, "q2": {"answer": "옛 정답", "video_id": b.video_id}}
+    chosen = select_audit([a, b], {}, NOW, ok=ok)
+    assert [q.question_id for q in chosen] == ["q2"]  # 정답이 바뀐 q2 는 다시 점검한다
+
+
+def test_human_ok_entry_leaves_the_open_list(tmp_path):
+    import json
+    from alias_pipeline.auto.audit import run_audit_pass
+    a, b = vq(1), vq(2)
+    auto = tmp_path / "auto"
+    auto.mkdir()
+    save_audit_state(auto / "audit_state.json", {"q1": rec(a, verdict="different"), "q2": rec(b, verdict="different")})
+    (auto / "audit-ok.json").write_text(json.dumps({"q1": {"answer": a.answer, "video_id": a.video_id, "note": "멤버 솔로곡"}}),
+                                        encoding="utf-8")
+
+    class D:
+        def now(self):
+            return NOW
+
+        def audit_videos(self, items, out_dir):
+            return [mrow(q, "ok") for q in items]
+
+        def audit_llm(self):
+            return FakeLLM("yes")
+
+    c = vq(3)
+    run_audit_pass(D(), [a, b, c], auto, tmp_path / "out", 10)
+    state = load_audit_state(auto / "audit_state.json")
+    assert state["q1"]["verdict"] == "human_ok"
+    assert state["q2"]["verdict"] == "different"
+    md = (auto / "audit-open.md").read_text(encoding="utf-8")
+    assert "# 열린 의심 1건" in md

@@ -17,6 +17,7 @@ export function classify(answer, info) {
         if (DEAD.has(status)) return { status: 'dead', why: `영상 없음 ${status}` }; // 정답 형식과 무관하게 영상이 없으면 의심 대상
         return { status: 'skip', why: `확인 불가 ${status}` };
     }
+    if (!info.title && !info.author) return { status: 'skip', why: '영상 정보 없음' }; // 유튜브가 제목·채널을 안 주면 판단할 근거가 없다
     if (!p) return { status: 'ok', why: 'unparsed' };
     const r = strictMatch({ title: info.title, channel: info.author }, p.artist, p.title);
     return r.ok ? { status: 'ok', why: '' } : { status: 'mismatch', why: r.why };

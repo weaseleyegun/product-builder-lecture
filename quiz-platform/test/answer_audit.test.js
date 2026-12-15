@@ -25,3 +25,4 @@ test('cacheable: only successes and 401/403/404 are persisted', () => {
     for (const status of [401, 403, 404]) assert.strictEqual(cacheable({ ok: false, status }), true);
     for (const status of [0, 429, 500, 503]) assert.strictEqual(cacheable({ ok: false, status }), false);
 });
+test('classify: video with no title and no channel is skipped, not a mismatch', () => assert.deepStrictEqual(classify('Carpenters - Sleigh Ride', ok(undefined, undefined)), { status: 'skip', why: '영상 정보 없음' }));

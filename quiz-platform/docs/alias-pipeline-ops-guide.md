@@ -193,6 +193,16 @@ node scripts/alias_apply.mjs docs\private\alias-runs\<실행폴더> --approve do
 3. Supabase SQL 편집기에서 고치는 SQL 을 실행한다.
 4. 고친 문제는 다음 점검(최대 30일 이내, 영상·정답이 바뀐 문제는 곧바로)에서 다시 판정되어 목록에서 빠진다.
 
+**LLM 이 틀린 경우(실제로는 맞는 문제)** 는 `auto/audit-ok.json` 에 적는다. 다음 실행부터 목록에서 빠지고 다시 판정하지 않는다. 그 문제의 정답이나 영상을 나중에 바꾸면 적어 둔 것은 효력을 잃고 다시 점검한다.
+
+```json
+{ "<question_id>": { "answer": "빅뱅 - Strong Baby", "video_id": "zDTsf5xw3Kg", "note": "승리 솔로곡" } }
+```
+
+question_id·answer·video_id 는 `audit-open.md` 나 `audit_state.json` 에서 그대로 옮긴다. 예: 그룹 멤버의 솔로곡, 일본 곡의 한자 제목과 로마자 표기(炎 = Homura). LLM 프롬프트에 이런 예외를 넣어 보았으나 8B 모델이 다른 곡(傘 ↔ SPECIALZ)까지 같은 곡으로 풀어 줘서 넣지 않았다.
+
+유튜브가 제목·채널을 주지 않는 영상은 판단 근거가 없으므로 의심으로 올리지 않고 건너뛴다.
+
 전수 점검(처음 한 번, 또는 기준을 바꾼 뒤)은 수동 CLI 다. 디스코드 알림도 `runs.jsonl` 기록도 없다.
 
 ```powershell

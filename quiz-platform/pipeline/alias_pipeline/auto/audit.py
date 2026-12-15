@@ -13,7 +13,7 @@ from .state import _write_atomic
 MAX_AUDIT = 2000
 RECHECK_DAYS = 30
 
-Verdict = Literal["ok", "llm_cleared", "different", "unsure", "dead"]
+Verdict = Literal["ok", "llm_cleared", "different", "unsure", "dead", "human_ok"]
 SUSPECT = {"different", "unsure", "dead"}
 AuditState = dict[str, dict]
 
@@ -49,18 +49,32 @@ def load_audit_state(path: Path) -> AuditState:
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
 
+def load_audit_ok(path: Path) -> dict[str, dict]:
+    """사람이 "정상"으로 확인한 문제: {question_id: {answer, video_id, note}}. 정답이나 영상이 바뀌면 효력이 없다."""
+    path = Path(path)
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+
+def _human_ok(ok: dict[str, dict] | None, q_id: str, answer: str, video_id: str) -> bool:
+    e = (ok or {}).get(q_id)
+    return bool(e) and e.get("answer") == answer and e.get("video_id") == video_id
+
+
 def save_audit_state(path: Path, state: AuditState) -> None:
     _write_atomic(path, dict(sorted(state.items())))
 
 
 def select_audit(videos: list[VideoQ], state: AuditState, now: datetime,
-                 max_audit: int = MAX_AUDIT, recheck_days: int = RECHECK_DAYS) -> list[VideoQ]:
+                 max_audit: int = MAX_AUDIT, recheck_days: int = RECHECK_DAYS,
+                 ok: dict[str, dict] | None = None) -> list[VideoQ]:
     """기록 없음·영상/정답이 바뀐 것 먼저(입력 순), 그다음 오래된 순으로 recheck_days 지난 것만."""
     fresh, stale = [], []
     cutoff = now - timedelta(days=recheck_days)
     for q in videos:
         if str(q.video_id).startswith("http"):
             continue  # 이미지/외부 URL 은 점검할 수 없다(기록도 안 되므로 매일 다시 뽑히는 것을 막는다)
+        if _human_ok(ok, q.question_id, q.answer, q.video_id):
+            continue  # 사람이 정상으로 확인한 문제
         rec = state.get(q.question_id)
         if rec is None or rec.get("video_id") != q.video_id or rec.get("answer") != q.answer:
             fresh.append(q)
@@ -183,11 +197,15 @@ def run_audit_pass(deps, videos: list[VideoQ], auto_dir: Path, out_dir: Path, ma
     """고르기 → 영상 확인 → 판정 → 상태 저장 → 파일. 매일 실행과 첫 전수 점검이 같이 쓴다. 고를 것이 없으면 None."""
     state_path = Path(auto_dir) / "audit_state.json"
     state = load_audit_state(state_path)
-    chosen = select_audit(videos, state, deps.now(), max_audit)
+    ok = load_audit_ok(Path(auto_dir) / "audit-ok.json")
+    chosen = select_audit(videos, state, deps.now(), max_audit, ok=ok)
     if not chosen:
         return None
     mech = deps.audit_videos(chosen, out_dir)
     state, outcome = apply_audit(chosen, mech, state, deps.audit_llm(), deps.now())
+    for qid, r in state.items():
+        if r.get("verdict") in SUSPECT and _human_ok(ok, qid, r.get("answer"), r.get("video_id")):
+            r["verdict"], r["why"] = "human_ok", "사람이 확인: " + str(ok[qid].get("note", ""))[:60]
     write_audit_files(out_dir, auto_dir, state, outcome, videos)
     save_audit_state(state_path, state)  # 파일을 먼저 쓰고 상태를 저장한다
     return outcome
