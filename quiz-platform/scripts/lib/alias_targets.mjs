@@ -77,3 +77,16 @@ export function videoRows(rows, quizTitles) {
         answer: r.answer,
     }));
 }
+
+// quiz_id → 제목. 제목은 점검 보고용일 뿐이므로 조회가 실패해도 멈추지 않는다(경고만 남기고 빈 제목으로 계속).
+// fetchChunk(ids) → { data, error }. 한 번에 chunkSize(기본 100)개씩 보낸다(URL 길이 제한 때문).
+export async function loadQuizTitles(quizIds, fetchChunk, warn = () => {}, chunkSize = 100) {
+    const titles = new Map();
+    for (let i = 0; i < quizIds.length; i += chunkSize) {
+        let res;
+        try { res = await fetchChunk(quizIds.slice(i, i + chunkSize)); } catch (e) { res = { error: e }; }
+        if (res.error) { warn(`퀴즈 제목 조회 실패(빈 제목으로 계속): ${res.error.message || res.error}`); continue; }
+        for (const q of res.data || []) titles.set(q.id, q.title);
+    }
+    return titles;
+}

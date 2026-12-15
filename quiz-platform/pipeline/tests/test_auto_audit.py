@@ -156,3 +156,31 @@ def test_sweep_all_ignores_the_daily_cap(tmp_path):
     assert sweep(SweepDeps(tmp_path, 5), tmp_path / "r2", "s", max_audit=2).audited == 2
     assert (tmp_path / "r1" / "auto" / "s" / "audit.json").exists()
     assert (tmp_path / "r1" / "auto" / "audit_state.json").exists()
+
+
+def test_open_list_skips_questions_no_longer_in_videos(tmp_path):
+    a, gone = vq(1, answer="살아있는의심"), vq(2, answer="삭제된문제")
+    state = {"q1": rec(a, 1, verdict="different"), "q2": rec(gone, 1, verdict="different")}
+    write_audit_files(tmp_path / "o", tmp_path / "auto", state, AuditOutcome(), [a])
+    opened = (tmp_path / "auto" / "audit-open.md").read_text(encoding="utf-8")
+    assert "살아있는의심" in opened and "삭제된문제" not in opened and "열린 의심 1건" in opened
+    assert "q2" in state  # 상태 자체는 건드리지 않는다
+
+
+def test_select_audit_never_picks_non_youtube_rows():
+    img = VideoQ(question_id="qi", quiz_id="z", quiz_title="t", video_id="https://img.example/a.png", answer="a")
+    assert select_audit([img, vq(1)], {}, NOW) == [vq(1)]
+
+
+
+def test_state_is_saved_only_after_result_files_are_written(tmp_path, monkeypatch):
+    import alias_pipeline.auto.audit as audit_mod
+    deps = SweepDeps(tmp_path, 2)
+    videos = load_videos(deps.export_targets())
+
+    def boom(*a, **k):
+        raise OSError("disk full")
+    monkeypatch.setattr(audit_mod, "write_audit_files", boom)
+    with pytest.raises(OSError):
+        audit_mod.run_audit_pass(deps, videos, tmp_path / "auto", tmp_path / "out", 10)
+    assert not (tmp_path / "auto" / "audit_state.json").exists()  # 파일 쓰기 실패 -> 상태는 그대로(다음에 다시 점검)

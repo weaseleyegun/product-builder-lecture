@@ -29,7 +29,7 @@ await Promise.all(Array.from({ length: 4 }, async (_, w) => {
         const at = new Date().toISOString();
         let result;
         try {
-            const r = await fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + id));
+            const r = await fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + id), { signal: AbortSignal.timeout(15000) }); // 시간 초과는 catch 로 가서 status 0(일시 실패)
             result = r.status === 200
                 ? { ok: true, ...(await r.json().then((j) => ({ title: j.title, author: j.author_name }))), fetched_at: at }
                 : { ok: false, status: r.status, fetched_at: at };

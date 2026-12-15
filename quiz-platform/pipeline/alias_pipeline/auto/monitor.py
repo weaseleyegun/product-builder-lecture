@@ -68,13 +68,17 @@ def write_report(runs_dir: Path, targets_path: Path | None) -> Path:
     auto = Path(runs_dir) / "auto"
     runs = _read_runs(auto / "runs.jsonl")
     total = None
+    live_ids = None  # 대상 파일에 아직 있는 영상 문제 id. 파일이 없거나 못 읽으면 None(전부 센다)
     if targets_path and Path(targets_path).exists():
         try:
-            total = len(json.loads(Path(targets_path).read_text(encoding="utf-8")).get("songs", []))
-        except ValueError:
-            total = None
+            data = json.loads(Path(targets_path).read_text(encoding="utf-8"))
+            total = len(data.get("songs", []))
+            live_ids = {v.get("question_id") for v in data.get("videos", [])}
+        except (ValueError, OSError, AttributeError):
+            total, live_ids = None, None
     audit = load_audit_state(auto / "audit_state.json")
-    suspects = [r for r in audit.values() if r.get("verdict") in SUSPECT]
+    suspects = [r for qid, r in audit.items()
+                if r.get("verdict") in SUSPECT and (live_ids is None or qid in live_ids)]
     md = build_report(runs, songs_done=len(load_state(auto / "state.json")), songs_total=total,
                       open_suspects=len(suspects), dead_open=sum(1 for r in suspects if r.get("verdict") == "dead"))
     out = auto / "report.md"

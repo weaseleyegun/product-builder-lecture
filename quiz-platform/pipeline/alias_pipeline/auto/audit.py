@@ -59,6 +59,8 @@ def select_audit(videos: list[VideoQ], state: AuditState, now: datetime,
     fresh, stale = [], []
     cutoff = now - timedelta(days=recheck_days)
     for q in videos:
+        if str(q.video_id).startswith("http"):
+            continue  # 이미지/외부 URL 은 점검할 수 없다(기록도 안 되므로 매일 다시 뽑히는 것을 막는다)
         rec = state.get(q.question_id)
         if rec is None or rec.get("video_id") != q.video_id or rec.get("answer") != q.answer:
             fresh.append(q)
@@ -170,7 +172,7 @@ def write_audit_files(out_dir: Path, auto_dir: Path, state: AuditState, outcome:
         {"quiz_title": titles.get(qid, ""), "answer": r["answer"], "video_id": r["video_id"],
          "video_title": r.get("video_title", ""), "channel": r.get("channel", ""),
          "verdict": r["verdict"], "why": r.get("why", ""), "_at": r["checked_at"]}
-        for qid, r in state.items() if r.get("verdict") in SUSPECT
+        for qid, r in state.items() if r.get("verdict") in SUSPECT and qid in titles  # 지워졌거나 영상이 아닌 문제는 뺀다
     ]
     open_rows.sort(key=lambda r: r["_at"], reverse=True)
     (auto_dir / "audit-open.md").write_text(
@@ -186,6 +188,6 @@ def run_audit_pass(deps, videos: list[VideoQ], auto_dir: Path, out_dir: Path, ma
         return None
     mech = deps.audit_videos(chosen, out_dir)
     state, outcome = apply_audit(chosen, mech, state, deps.audit_llm(), deps.now())
-    save_audit_state(state_path, state)
     write_audit_files(out_dir, auto_dir, state, outcome, videos)
+    save_audit_state(state_path, state)  # 파일을 먼저 쓰고 상태를 저장한다
     return outcome

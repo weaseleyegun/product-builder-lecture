@@ -202,6 +202,7 @@ def test_audit_runs_after_aliases_and_counts_new_suspects(tmp_path):
     s = run(tmp_path, deps)
     assert s.status == "succeeded"
     assert (s.audited, s.audit_new_suspects, s.audit_dead) == (3, 2, 1)
+    assert (s.audit_new_different, s.audit_new_unsure) == (1, 0)
     assert s.audit_suspect_list[0] == "퀴즈1 · 가수 - 곡1 ↔ t1 (다른 곡)"
     assert s.audit_suspect_list[1] == "퀴즈2 · 가수 - 곡2 ↔ - (영상 없음)"
     assert (tmp_path / "runs" / "auto" / "audit_state.json").exists()

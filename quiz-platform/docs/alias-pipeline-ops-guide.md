@@ -159,7 +159,7 @@ HIGH:
 ```powershell
 node scripts/alias_apply.mjs docs\private\alias-runs\<실행폴더>            # 먼저 DRY-RUN(아무것도 쓰지 않음)
 node scripts/alias_apply.mjs docs\private\alias-runs\<실행폴더> --live --apply
-node scripts/alias_apply.mjs --rollback-sql <실행폴더 이름> > docs\private\alias-runs\<실행폴더>\rollback.sql
+node scripts/alias_apply.mjs --rollback-sql <실행폴더 이름> | Out-File -Encoding utf8 docs\private\alias-runs\<실행폴더>\rollback.sql
 ```
 
 `--live` 는 운영 Worker, `--apply` 가 있어야 실제로 쓴다(없으면 검증만). 이상한 별칭이 많으면 반영하지 말고 프롬프트·검증 규칙 문제로 보고 개발자에게 넘긴다.
@@ -270,7 +270,7 @@ node scripts/alias_apply.mjs --rollback-sql <batch_id>      # batch_id = 실행 
 | 포기 | 오류 3번으로 더 이상 고르지 않게 된 곡 | 0 이 정상 |
 | 지연 평균/p95(초) | 곡당 LLM 처리 시간 | 갑자기 느려지면 GPU·다른 프로그램 점유 확인 |
 | 점검 | 그 실행에서 정답-영상을 확인한 문제 수 | 첫 전수 이후엔 하루 수백 개 |
-| 새 의심 | 이번에 새로 의심에 오른 문제 | 대부분 0~소수. 갑자기 많으면 유튜브 쪽 장애·차단 의심 |
+| 새 의심 | 이번에 새로 의심에 오른 문제 | 대부분 0~소수. 갑자기 많아지면 영상 대조·LLM 판정이 이상해졌는지 의심한다. 유튜브 차단(429)은 의심이 아니라 건너뛴 영상으로 나타나므로 "점검" 수가 급감하는 것으로 보인다 |
 | 열린 의심 / 영상 없음 | 아직 처리 안 된 의심 누계 | 줄어들어야 한다 |
 | LLM 이 걸러낸 오탐 비율(근사) | 기계 대조가 "다르다"고 한 것 중 LLM 이 "같은 곡"으로 풀어준 비율 | 첫 전수(2026-12-15) 98%(559건 중 548건). 표본 25건 중 24건이 실제로 같은 곡이었다. 90%보다 크게 떨어지면 기계 검사나 프롬프트를 점검한다 |
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { parseAnswer, scriptPriority, groupSongs, knownTitles, videoRows } from '../scripts/lib/alias_targets.mjs';
+import { parseAnswer, scriptPriority, groupSongs, knownTitles, videoRows, loadQuizTitles } from '../scripts/lib/alias_targets.mjs';
 
 test('parseAnswer splits on the first " - "', () => {
     assert.deepStrictEqual(parseAnswer('와다 코지 - Butter-Fly'), { artist: '와다 코지', title: 'Butter-Fly' });
@@ -53,4 +53,23 @@ test('videoRows keeps every video question with its quiz title', () => {
     assert.deepStrictEqual(videoRows(rows, new Map([['z', '아이유 퀴즈']])),
         [{ question_id: 'q1', quiz_id: 'z', quiz_title: '아이유 퀴즈', video_id: 'v1', answer: 'IU - Blueming' }]);
     assert.strictEqual(videoRows(rows, new Map())[0].quiz_title, '');
+});
+
+test('loadQuizTitles chunks ids by 100, and a failing chunk warns instead of throwing', async () => {
+    const ids = Array.from({ length: 250 }, (_, i) => `id${i}`);
+    const sizes = [];
+    const warns = [];
+    const titles = await loadQuizTitles(ids, async (chunk) => {
+        sizes.push(chunk.length);
+        if (sizes.length === 2) return { data: null, error: { message: 'boom' } };
+        return { data: chunk.map((id) => ({ id, title: 'T' + id })), error: null };
+    }, (m) => warns.push(m));
+    assert.deepStrictEqual(sizes, [100, 100, 50]);
+    assert.strictEqual(warns.length, 1);
+    assert.match(warns[0], /boom/);
+    assert.strictEqual(titles.size, 150);
+    assert.strictEqual(titles.get('id0'), 'Tid0');
+    assert.strictEqual(titles.has('id100'), false);
+    const thrown = await loadQuizTitles(['a'], async () => { throw new Error('net'); }, (m) => warns.push(m));
+    assert.strictEqual(thrown.size, 0);
 });

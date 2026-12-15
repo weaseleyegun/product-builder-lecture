@@ -65,6 +65,8 @@ class RunSummary(BaseModel):
     error: str | None = None
     audited: int = 0
     audit_new_suspects: int = 0
+    audit_new_different: int = 0
+    audit_new_unsure: int = 0
     audit_dead: int = 0        # 새 의심 중 영상 없음
     audit_llm_cleared: int = 0
     audit_held: int = 0
@@ -190,6 +192,8 @@ def run_auto(deps: Deps, *, runs_dir: Path, run_id: str, max_songs: int = 300,
                 s.audited, s.audit_llm_cleared, s.audit_held = outcome.audited, outcome.llm_cleared, outcome.held
                 s.audit_new_suspects = len(outcome.new_suspects)
                 s.audit_dead = sum(1 for r in outcome.new_suspects if r["verdict"] == "dead")
+                s.audit_new_different = sum(1 for r in outcome.new_suspects if r["verdict"] == "different")
+                s.audit_new_unsure = sum(1 for r in outcome.new_suspects if r["verdict"] == "unsure")
                 s.audit_suspect_list = [f"{r['quiz_title']} · {r['answer']} ↔ {r['video_title'] or '-'} ({_KIND[r['verdict']]})"
                                         for r in outcome.new_suspects[:5]]
         except Exception as e:  # noqa: BLE001 — 점검 실패는 별칭 실행 결과를 바꾸지 않는다

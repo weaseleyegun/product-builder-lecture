@@ -51,3 +51,17 @@ def test_report_failure_does_not_break_run(tmp_path, monkeypatch):
     assert s.run_id == "auto-t2"
     lines = (tmp_path / "runs" / "auto" / "runs.jsonl").read_text(encoding="utf-8").splitlines()
     assert json.loads(lines[-1])["run_id"] == "auto-t2"
+
+
+def test_report_counts_only_open_suspects_still_in_targets(tmp_path):
+    auto = tmp_path / "runs" / "auto"
+    auto.mkdir(parents=True)
+    rec = lambda v: {"video_id": "v", "answer": "a", "checked_at": "2026-12-15T04:00:00", "verdict": v}
+    (auto / "audit_state.json").write_text(json.dumps(
+        {"q1": rec("different"), "q2": rec("dead"), "q3": rec("different")}), encoding="utf-8")
+    t = tmp_path / "t.json"
+    t.write_text(json.dumps({"songs": [], "videos": [{"question_id": "q1"}, {"question_id": "q2"}]}), encoding="utf-8")
+    md = write_report(tmp_path / "runs", t).read_text(encoding="utf-8")
+    assert "열린 의심: 2" in md and "영상 없음(열린 것 중): 1" in md
+    md = write_report(tmp_path / "runs", tmp_path / "missing.json").read_text(encoding="utf-8")
+    assert "열린 의심: 3" in md  # 대상 파일이 없으면 전부 센다
