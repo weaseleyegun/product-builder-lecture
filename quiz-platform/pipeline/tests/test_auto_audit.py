@@ -23,7 +23,7 @@ class FakeLLM:
         self.calls += 1
         if self.exc:
             raise self.exc
-        return {"match": self.reply, "reason": "r"}, CallMetrics(model="fake", latency_s=0.0)
+        return {"same_song": self.reply, "reason": "r"}, CallMetrics(model="fake", latency_s=0.0)
 
 
 def vq(i, answer="정답", video="v"):
@@ -87,12 +87,15 @@ def test_new_suspect_dead_and_cleared_counts():
 
 
 def test_fixed_answer_leaves_open_list(tmp_path):
-    a = vq(1, answer="새 정답")
-    prev = {"q1": rec(a, 1, verdict="different", answer="옛 정답")}
-    state, out = apply_audit([a], [mrow(a, "ok")], prev, FakeLLM("yes"), NOW)
+    a = vq(1, answer="고친정답")
+    b = vq(2, answer="아직의심")
+    prev = {"q1": rec(a, 1, verdict="different", answer="옛오답"), "q2": rec(b, 1, verdict="different")}
+    state, out = apply_audit([a, b], [mrow(a, "ok")], prev, FakeLLM("yes"), NOW)
     assert state["q1"]["verdict"] == "ok"
-    write_audit_files(tmp_path / "o", tmp_path / "auto", state, out, [a])
-    assert "q1" not in (tmp_path / "auto" / "audit-open.md").read_text(encoding="utf-8")
+    write_audit_files(tmp_path / "o", tmp_path / "auto", state, out, [a, b])
+    opened = (tmp_path / "auto" / "audit-open.md").read_text(encoding="utf-8")
+    assert "아직의심" in opened and "watch?v=v2" in opened  # 여전히 열린 의심은 보인다
+    assert "고친정답" not in opened and "옛오답" not in opened and "watch?v=v1" not in opened
 
 
 def test_write_audit_files_lists_new_and_open(tmp_path):
