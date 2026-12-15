@@ -1,0 +1,118 @@
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from alias_pipeline.auto.audit import (
+    AuditOutcome, VideoQ, apply_audit, judge, load_audit_state, load_videos,
+    save_audit_state, select_audit, write_audit_files,
+)
+from alias_pipeline.llm.base import LLMFormatError, LLMUnavailable
+from alias_pipeline.models import CallMetrics
+
+NOW = datetime(2026, 12, 15, 4, 0, 0)
+
+
+class FakeLLM:
+    name = "fake"
+
+    def __init__(self, reply=None, exc=None):
+        self.reply, self.exc, self.calls = reply, exc, 0
+
+    def chat_json(self, system, user, schema=None):
+        self.calls += 1
+        if self.exc:
+            raise self.exc
+        return {"match": self.reply, "reason": "r"}, CallMetrics(model="fake", latency_s=0.0)
+
+
+def vq(i, answer="정답", video="v"):
+    return VideoQ(question_id=f"q{i}", quiz_id="z", quiz_title="퀴즈", video_id=f"{video}{i}", answer=answer)
+
+
+def rec(q, days_ago=1, verdict="ok", **kw):
+    d = {"video_id": q.video_id, "answer": q.answer, "checked_at": (NOW - timedelta(days=days_ago)).isoformat(),
+         "verdict": verdict, "why": "", "video_title": "t", "channel": "c"}
+    d.update(kw)
+    return d
+
+
+def mrow(q, status, vt="영상", ch="채널"):
+    return {"question_id": q.question_id, "status": status, "why": "w", "video_title": vt, "channel": ch}
+
+
+def test_select_audit_prefers_new_and_changed_then_oldest():
+    q1, q2, q3, q4 = vq(1), vq(2), vq(3), vq(4)
+    state = {"q1": rec(q1, 40), "q2": rec(q2, 1), "q3": rec(q3, 1, answer="옛 정답")}
+    assert [q.question_id for q in select_audit([q1, q2, q3, q4], state, NOW, max_audit=3)] == ["q3", "q4", "q1"]
+
+
+def test_judge_maps_llm_answers():
+    q = vq(1)
+    assert judge(FakeLLM("yes"), q, "t", "c")[0] == "llm_cleared"
+    assert judge(FakeLLM("no"), q, "t", "c")[0] == "different"
+    assert judge(FakeLLM("unsure"), q, "t", "c")[0] == "unsure"
+    assert judge(FakeLLM(exc=LLMFormatError("x")), q, "t", "c")[0] == "unsure"
+    with pytest.raises(LLMUnavailable):
+        judge(FakeLLM(exc=LLMUnavailable("x")), q, "t", "c")
+
+
+def test_apply_audit_holds_mismatches_when_ollama_is_down():
+    a, b, c = vq(1), vq(2), vq(3)
+    mech = [mrow(a, "mismatch"), mrow(b, "ok"), mrow(c, "mismatch")]
+    state, out = apply_audit([a, b, c], mech, {}, FakeLLM(exc=LLMUnavailable("x")), NOW)
+    assert out.held == 2 and out.audited == 1 and list(state) == ["q2"]
+
+
+def test_apply_audit_skip_is_not_recorded():
+    a = vq(1)
+    state, out = apply_audit([a], [mrow(a, "skip", "", "")], {}, FakeLLM("yes"), NOW)
+    assert state == {} and out.audited == 0
+
+
+def test_known_suspect_is_not_new_again():
+    a = vq(1)
+    prev = {"q1": rec(a, 1, verdict="different")}
+    state, out = apply_audit([a], [mrow(a, "mismatch")], prev, FakeLLM("no"), NOW)
+    assert state["q1"]["verdict"] == "different" and out.new_suspects == []
+
+
+def test_new_suspect_dead_and_cleared_counts():
+    a, b, c = vq(1), vq(2), vq(3)
+    llm = FakeLLM("yes")
+    state, out = apply_audit([a, b, c], [mrow(a, "dead", "", ""), mrow(b, "mismatch"), mrow(c, "ok")], {}, llm, NOW)
+    assert out.dead == 1 and out.llm_cleared == 1 and out.llm_calls == 1 and out.audited == 3
+    assert [r["question_id"] for r in out.new_suspects] == ["q1"]
+    assert state["q1"]["checked_at"] == NOW.isoformat()
+
+
+def test_fixed_answer_leaves_open_list(tmp_path):
+    a = vq(1, answer="새 정답")
+    prev = {"q1": rec(a, 1, verdict="different", answer="옛 정답")}
+    state, out = apply_audit([a], [mrow(a, "ok")], prev, FakeLLM("yes"), NOW)
+    assert state["q1"]["verdict"] == "ok"
+    write_audit_files(tmp_path / "o", tmp_path / "auto", state, out, [a])
+    assert "q1" not in (tmp_path / "auto" / "audit-open.md").read_text(encoding="utf-8")
+
+
+def test_write_audit_files_lists_new_and_open(tmp_path):
+    a, b = vq(1, answer="유일한정답"), vq(2, answer="묵은의심")
+    prev = {"q2": rec(b, 5, verdict="unsure")}
+    state, out = apply_audit([a, b], [mrow(a, "mismatch"), mrow(b, "mismatch")], prev, FakeLLM("no"), NOW)
+    write_audit_files(tmp_path / "o", tmp_path / "auto", state, out, [a, b])
+    assert (tmp_path / "o" / "audit.json").exists()
+    assert "유일한정답" in (tmp_path / "o" / "audit.md").read_text(encoding="utf-8")
+    assert "묵은의심" not in (tmp_path / "o" / "audit.md").read_text(encoding="utf-8")
+    opened = (tmp_path / "auto" / "audit-open.md").read_text(encoding="utf-8")
+    assert "유일한정답" in opened and "묵은의심" in opened and "watch?v=v1" in opened
+
+
+def test_load_videos_and_state_roundtrip(tmp_path):
+    p = tmp_path / "t.json"
+    p.write_text("{}", encoding="utf-8")
+    assert load_videos(p) == []
+    p.write_text('{"videos":[{"question_id":"q","quiz_id":"z","quiz_title":"t","video_id":"v","answer":"a"}]}', encoding="utf-8")
+    assert load_videos(p)[0].video_id == "v"
+    assert load_audit_state(tmp_path / "none.json") == {}
+    save_audit_state(tmp_path / "s.json", {"q": {"verdict": "ok"}})
+    assert load_audit_state(tmp_path / "s.json") == {"q": {"verdict": "ok"}}
