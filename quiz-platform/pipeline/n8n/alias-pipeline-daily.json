@@ -1,0 +1,419 @@
+{
+  "id": "hEV9o12ZZY7JfDbk",
+  "name": "alias-pipeline-daily",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 4 * * *"
+            }
+          ]
+        }
+      },
+      "id": "a1000000-0000-4000-8000-000000000001",
+      "name": "매일 04:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "events": [
+          "init"
+        ]
+      },
+      "id": "a1000000-0000-4000-8000-000000000002",
+      "name": "n8n 시작 시",
+      "type": "n8n-nodes-base.n8nTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        220
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "a1000000-0000-4000-8000-000000000013",
+      "name": "수동 실행(5곡, 강제)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 90
+      },
+      "id": "a1000000-0000-4000-8000-000000000003",
+      "name": "서비스 기동 대기 90초",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        220
+      ],
+      "webhookId": "a1000000-0000-4000-8000-0000000000w1"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8765/runs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.PIPELINE_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('수동 실행(5곡, 강제)').isExecuted ? { max_songs: 5, force: true } : { max_songs: 300 }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "a1000000-0000-4000-8000-000000000004",
+      "name": "실행 요청",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        100
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nconst code = r.statusCode;\nconst body = r.body || {};\nif (code === 202 && body.run_id) return [{ json: { route: 'poll', run_id: body.run_id } }];\nif (code === 200 && body.skipped) return [{ json: { route: 'skip', last_run_id: body.last_run_id } }];\nconst why = code === 409 ? `이미 실행 중(${body.run_id})` : (r.error ? `서비스 연결 실패: ${r.error.message || r.error}` : `HTTP ${code}: ${JSON.stringify(body).slice(0, 300)}`);\nreturn [{ json: { route: 'fail', message: `❌ 별칭 자동 실행을 시작하지 못했습니다\\n${why}` } }];"
+      },
+      "id": "a1000000-0000-4000-8000-000000000005",
+      "name": "응답 판단",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.route }}",
+              "value2": "poll"
+            }
+          ]
+        }
+      },
+      "id": "a1000000-0000-4000-8000-000000000006",
+      "name": "시작됨?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        880,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.route }}",
+              "value2": "fail"
+            }
+          ]
+        }
+      },
+      "id": "a1000000-0000-4000-8000-000000000007",
+      "name": "실패?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 30
+      },
+      "id": "a1000000-0000-4000-8000-000000000008",
+      "name": "30초 대기",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        0
+      ],
+      "webhookId": "a1000000-0000-4000-8000-0000000000w2"
+    },
+    {
+      "parameters": {
+        "url": "=http://127.0.0.1:8765/runs/{{ $('시작됨?').first().json.run_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.PIPELINE_TOKEN }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "a1000000-0000-4000-8000-000000000009",
+      "name": "진행 확인",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nconst s = r.body || {};\nconst polls = $runIndex;\nconst runId = $('시작됨?').first().json.run_id;\nif (r.statusCode === 200 && (s.status === 'running' || s.status === 'queued')) {\n  if (polls < 480) return [{ json: { route: 'wait' } }];\n  return [{ json: { route: 'done', message: `❌ 별칭 자동 실행 ${runId}: 4시간이 지나도 끝나지 않았습니다(단계 ${s.step})` } }];\n}\nif (r.statusCode !== 200) return [{ json: { route: 'done', message: `❌ 별칭 자동 실행 ${runId}: 진행 확인 실패 ${r.statusCode || ''} ${r.error ? (r.error.message || r.error) : ''}` } }];\nconst head = { succeeded: '✅ 별칭 자동 실행 완료', needs_review: '⚠️ 별칭 자동 실행: HIGH 가 너무 많아 반영하지 않았습니다(검토 필요)', failed: '❌ 별칭 자동 실행 실패' }[s.status] || `별칭 자동 실행: ${s.status}`;\nconst lines = [`${head} · ${s.run_id}`];\nif (s.status === 'failed') lines.push(`단계: ${s.step} · 오류: ${s.error}`);\nlines.push(`처리 ${s.songs}곡 · HIGH ${s.high_songs}곡 · 반영 ${s.applied}문제 · 이미 정답 ${s.unchanged} · 거절 ${s.rejected}`);\nlines.push(`LOW 검토 대기 ${s.low_review}개 · 생성 오류 ${s.errors} · 지연 평균 ${s.latency_mean_s ?? '-'}s / p95 ${s.latency_p95_s ?? '-'}s`);\nif ((s.high_list || []).length) lines.push('HIGH:\\n' + s.high_list.map(x => '• ' + x).join('\\n'));\nif (s.out_dir) lines.push(`폴더: ${s.out_dir}`);\nif (s.rollback_sql_path) lines.push(`되돌리기 SQL: ${s.rollback_sql_path}`);\nlet msg = lines.join('\\n');\nif (msg.length > 1900) msg = msg.slice(0, 1900) + '\\n…(생략)';\nreturn [{ json: { route: 'done', message: msg } }];"
+      },
+      "id": "a1000000-0000-4000-8000-000000000010",
+      "name": "결과 판단",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.route }}",
+              "value2": "wait"
+            }
+          ]
+        }
+      },
+      "id": "a1000000-0000-4000-8000-000000000011",
+      "name": "아직 실행 중?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        1760,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.DISCORD_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ content: $json.message, allowed_mentions: { parse: [] } }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "a1000000-0000-4000-8000-000000000012",
+      "name": "디스코드 알림",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1980,
+        200
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    }
+  ],
+  "connections": {
+    "매일 04:00": {
+      "main": [
+        [
+          {
+            "node": "실행 요청",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "n8n 시작 시": {
+      "main": [
+        [
+          {
+            "node": "서비스 기동 대기 90초",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "서비스 기동 대기 90초": {
+      "main": [
+        [
+          {
+            "node": "실행 요청",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "실행 요청": {
+      "main": [
+        [
+          {
+            "node": "응답 판단",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "응답 판단": {
+      "main": [
+        [
+          {
+            "node": "시작됨?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "시작됨?": {
+      "main": [
+        [
+          {
+            "node": "30초 대기",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "실패?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "실패?": {
+      "main": [
+        [
+          {
+            "node": "디스코드 알림",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "30초 대기": {
+      "main": [
+        [
+          {
+            "node": "진행 확인",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "진행 확인": {
+      "main": [
+        [
+          {
+            "node": "결과 판단",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "결과 판단": {
+      "main": [
+        [
+          {
+            "node": "아직 실행 중?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "아직 실행 중?": {
+      "main": [
+        [
+          {
+            "node": "30초 대기",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "디스코드 알림",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "수동 실행(5곡, 강제)": {
+      "main": [
+        [
+          {
+            "node": "실행 요청",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Seoul",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "active": false
+}
