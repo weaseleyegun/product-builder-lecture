@@ -76,3 +76,58 @@ test('Hangul-only answers are never judged phonetically', () => {
     no('스파이시', '스파이씨');
     no('블랙핑크', '블랙핑그');
 });
+
+// 2026-12-15 영어 제목 2,029개의 한글 표기 실패 분석에서 나온, 실제로 흔한 표기들
+test('titles with a single consonant are matched when every vowel fits', () => {
+    ok('보이', 'Boy');
+    ok('파이어', 'Fire');
+    ok('이지', 'Easy');
+    ok('고 어웨이', 'Go Away');
+    no('바이', 'Boy');                        // 모음이 하나라도 다르면 아니다
+    no('파이', 'Fire', ['Fire', 'Pie']);
+});
+
+test('a final z/s sound and a dropped plural s', () => {
+    ok('히트 웨이브', 'Heat Waves');           // 사용자 요청 사례
+    ok('히트 웨이브스', 'Heat Waves');
+    ok('배드 뉴스', 'Bad News');
+    ok('애니멀스', 'Animals');
+    ok('더 힐스', 'The Hills');
+    no('히트 웨이브', 'Heat Waves', ['Heat Waves', 'Heat Wave']);   // 같은 퀴즈에 단수형 곡이 있으면 가릴 수 없다
+});
+
+test('ts written as 츠', () => {
+    ok('잇츠 오버', "It's Over");
+    ok('러브 바이츠', 'Love Bites');
+    ok('배드 해비츠', 'Bad Habits');
+});
+
+test('an added 이 after a final j/sh sound, and 르 before a consonant', () => {
+    ok('오렌지', 'Orange');
+    ok('푸시 푸시', 'Push Push');
+    ok('대시', 'DASH');
+    ok('런던 브릿지', 'London Bridge');
+    ok('카르마', 'Karma');
+    ok('오르비트', 'Orbit');
+});
+
+test('titles mixing dictionary words with unknown words keep matching', () => {
+    ok('러브 킬라', 'Love Killa');
+    ok('홀라백 걸', 'Hollaback Girl');
+    ok('프린세스 모노노케', 'Princess Mononoke');
+});
+
+test('ow as 오우, and r-colored vowels as 오어 / 아이어', () => {
+    ok('스노우', 'Snow');
+    ok('백 포 모어', 'Back for More');
+    ok('본 파이어', 'Born Fire');
+});
+
+test('the new rules do not accept other words', () => {
+    no('보이', 'Bye');
+    no('오렌지', 'Orbit');
+    no('카르마', 'Karaoke');
+    no('아폴로지', 'Applause');
+    no('러브 바이츠', 'Love Bites', ['Love Bites', 'Love Bits']);
+    no('머라이어 캐리', 'All I Want for Christmas Is You');  // 가수 이름은 정답이 아니다
+});

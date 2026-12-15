@@ -218,9 +218,10 @@
     function allowedEdits(n) { return n >= 11 ? 2 : n >= 5 ? 1 : 0; }
 
     // 영어 모음 하나가 한글로 어떻게 적히는가(모음 번호열). 이중모음은 두 글자(예: AY=마이 → 17)
-    var VOWEL_ALTS = { a: ['1', '4', '3'], b: ['2', '1'], c: ['3', '1', '6'], d: ['4', '3'], e: ['15', '1', '5'], f: ['17', '1'], g: ['2', '1'], h: ['3'], i: ['27'], j: ['7', '6', '2'], k: ['7'], l: ['4'], m: ['47', '4'], n: ['5', '6'], o: ['5', '6'] };
+    var VOWEL_ALTS = { a: ['1', '4', '3'], b: ['2', '1'], c: ['3', '1', '6'], d: ['4', '3'], e: ['15', '1', '5'], f: ['17', '1'], g: ['2', '1'], h: ['3'], i: ['27'], j: ['7', '6', '2'], k: ['7'], l: ['4', '45'], m: ['47', '4'], n: ['5', '6'], o: ['5', '6'] };
     // 덜 흔한 표기(비용 1~2): 약모음(c)은 철자대로 아무 모음으로나 적히고(Hello=헬로), 이중모음 EY 를 ㅔ 하나로 적기도 한다(Game=게임). 비용은 한 모음 틀림(4)보다 작다.
-    var VOWEL_WEAK = { c: [['2', 1], ['4', 1], ['5', 1], ['7', 1]], i: [['2', 2]] };
+    // 영어 사전은 모음 뒤 r 을 지우므로, r 이 붙은 모음을 '어'까지 적은 표기(More=모어, Fire=파이어)도 조금의 비용으로 받는다.
+    var VOWEL_WEAK = { c: [['2', 1], ['4', 1], ['5', 1], ['7', 1]], i: [['2', 2]], d: [['43', 1]], f: [['173', 1]] };
     // 영어 모음열 E 와 한글 모음열 K 를 맞춰 보는 비용(작을수록 비슷). 한글 ㅡ(6)는 자음 뒤에 끼워 넣는 모음이라 공짜로 건너뛴다.
     function vowelCost(E, K) {
         var n = E.length, m = K.length, INF = 1e9, dp = [], i, j, s, cur;
@@ -233,6 +234,12 @@
             if (i < n) {
                 dp[i + 1][j] = Math.min(dp[i + 1][j], cur + 4);
                 if (j < m) dp[i + 1][j + 1] = Math.min(dp[i + 1][j + 1], cur + 4);
+                if (E.charAt(i) === '_') {   // 사전에 없는 낱말의 모음 자리: 어떤 모음이든 0~2개를 공짜로 받는다
+                    dp[i + 1][j] = Math.min(dp[i + 1][j], cur);
+                    if (j < m) dp[i + 1][j + 1] = Math.min(dp[i + 1][j + 1], cur);
+                    if (j + 1 < m) dp[i + 1][j + 2] = Math.min(dp[i + 1][j + 2], cur);
+                    continue;
+                }
                 var alts = VOWEL_ALTS[E.charAt(i)] || [];
                 for (s = 0; s < alts.length; s++) if (K.substr(j, alts[s].length) === alts[s]) dp[i + 1][j + alts[s].length] = Math.min(dp[i + 1][j + alts[s].length], cur);
                 var weak = VOWEL_WEAK[E.charAt(i)] || [];
@@ -242,21 +249,40 @@
         return dp[n][m];
     }
 
-    // 정답(여러 표기 후보 중 영어가 든 것)과 한글 입력의 발음 뼈대 차이: { d: 자음 편집거리, cost: 모음 비용|null(모음 정보 없음), v: 영어 모음 수 } 또는 null
+    // 한글 입력 쪽에서 흔히 덧붙는 소리를 뺀 변형: 끝의 ㅈ·ㅅ 뒤 '이'(오렌지, 푸시), 자음 앞 '르'(카르마), ㅅ받침+ㅈ(브릿지)
+    function userVariants(u) {
+        var out = [u];
+        var v = u.replace(/([JS])7(?=[A-Z]|$)/g, '$16').replace(/L6(?=[A-Z])/g, '').replace(/TJ/g, 'J');
+        if (v !== u) out.push(v);
+        return out;
+    }
+    // 영어 정답 쪽 변형: ㅇ 받침 뒤 ㅋ 생략(Thanks=땡스), ts=츠(It's=잇츠), 끝의 z 소리=스(News=뉴스), 끝의 복수 s 생략(Waves=웨이브)
+    function titleVariants(s0, latinEndsWithS) {
+        var out = [s0, s0.replace(/QK/g, 'Q'), s0.replace(/TS/g, 'J')];
+        if (latinEndsWithS && /[JS][^A-Z]*$/.test(s0)) {
+            out.push(s0.replace(/J([^A-Z]*)$/, 'S$1'));
+            out.push(s0.replace(/[JS]([^A-Z]*)$/, '$1'));
+        }
+        return out;
+    }
+
+    // 정답(여러 표기 후보 중 영어가 든 것)과 한글 입력의 발음 뼈대 차이: { d: 자음 편집거리, cost: 모음 비용|null(모음 정보 없음), v: 영어 모음 수, n: 자음 수 } 또는 null
     function phoneticFit(userSeq, title) {
-        var uC = consOf(userSeq), uK = userSeq.replace(/[^0-9]/g, ''), best = null;
-        variants(title).forEach(function (v) {
-            if (!/[A-Za-z]/.test(v)) return;
-            var s0 = seqOf(v);
-            // ㅇ 받침 뒤의 ㅋ은 적지 않기도 한다(Thanks = 땡스·쌩스, 땡큐)
-            [s0, s0.replace(/QK/g, 'Q')].forEach(function (s) {
-                var c = consOf(s);
-                if (c.length < 2) return;
-                var d = lev(uC, c);
-                if (d > allowedEdits(Math.max(c.length, uC.length))) return;
-                var E = s.replace(/[^a-z]/g, '');
-                var cost = E ? vowelCost(E, uK) : null;
-                if (!best || d < best.d || (d === best.d && cost !== null && (best.cost === null || cost < best.cost))) best = { d: d, cost: cost, v: E.length };
+        var best = null;
+        userVariants(userSeq).forEach(function (us, ui) {
+            var uC = consOf(us), uK = us.replace(/[^0-9]/g, '');
+            variants(title).forEach(function (v) {
+                if (!/[A-Za-z]/.test(v)) return;
+                titleVariants(seqOf(v), /[A-Za-z]s\W*$/i.test(v)).forEach(function (s) {
+                    var c = consOf(s);
+                    if (c.length < 1 || uC.length < 1) return;
+                    var d = lev(uC, c);
+                    if (d > allowedEdits(Math.max(c.length, uC.length))) return;
+                    var E = s.replace(/[^a-z_]/g, '');
+                    var real = E.replace(/_/g, '').length;
+                    var cost = real ? vowelCost(E, uK) + (ui > 0 ? 1 : 0) : null;   // 덧붙은 소리를 뺀 입력은 조금 덜 믿는다(아폴로지 ≠ Applause)
+                    if (!best || d < best.d || (d === best.d && cost !== null && (best.cost === null || cost < best.cost))) best = { d: d, cost: cost, v: real, n: Math.max(c.length, uC.length) };
+                });
             });
         });
         return best;
@@ -267,9 +293,11 @@
         var syl = raw.match(/[가-힣]/g);
         if (!syl || syl.length < 2) return false;
         var user = seqOf(raw);
-        if (consOf(user).length < 2) return false;
+        if (consOf(user).length < 1) return false;
         var me = phoneticFit(user, correct);
         if (!me) return false;
+        // 자음이 하나뿐이면(Boy, Fire) 자음이 같고 모음도 모두 맞을 때만
+        if (me.n < 2 && (me.d !== 0 || me.cost !== 0)) return false;
         // 모음이 너무 다르면 같은 자음 뼈대의 다른 낱말이다(Bad ↔ 비트)
         if (me.cost !== null && me.cost > (me.v === 1 ? 2 : Math.floor(me.v / 2) * 4)) return false;
         // 같은 퀴즈의 다른 정답과 뼈대가 겹치면(Hello ↔ Halo) 모음으로 가려내고, 가릴 수 없으면 인정하지 않는다
