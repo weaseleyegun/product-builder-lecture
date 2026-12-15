@@ -62,3 +62,20 @@ def test_verify_returns_report_even_when_checks_fail(tmp_path):
 def test_verify_without_report_is_step_failure(tmp_path):
     with pytest.raises(StepFailed):
         deps(tmp_path, Runner((1, "", "관리자 로그인 실패"))).verify("auto-1")
+
+
+def test_audit_videos_calls_node_with_fixed_args(tmp_path):
+    from alias_pipeline.auto.audit import VideoQ
+    seen = {}
+
+    def fake_run(args, **kw):
+        seen["args"], seen["shell"] = args, kw.get("shell")
+        (tmp_path / "audit-output.json").write_text('[{"question_id":"q","status":"ok"}]', encoding="utf-8")
+        return subprocess.CompletedProcess(args, 0, '{"checked":1}\n', "")
+
+    items = [VideoQ(question_id="q", quiz_id="z", quiz_title="t", video_id="v", answer="a - b")]
+    rows = LocalDeps(repo=tmp_path, run=fake_run, secrets=[]).audit_videos(items, tmp_path)
+    assert seen["args"] == ["node", "scripts/answer_audit.mjs", str(tmp_path / "audit-input.json"), str(tmp_path / "audit-output.json")]
+    assert seen["shell"] is False and rows == [{"question_id": "q", "status": "ok"}]
+    assert json.loads((tmp_path / "audit-input.json").read_text(encoding="utf-8")) == [
+        {"question_id": "q", "video_id": "v", "answer": "a - b"}]

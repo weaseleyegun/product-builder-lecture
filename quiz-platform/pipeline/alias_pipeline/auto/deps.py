@@ -13,7 +13,7 @@ from ..models import Song
 from .run import StepFailed
 
 TAIL = 500
-TIMEOUTS = {"export": 600, "apply": 1800, "verify": 1800, "rollback": 300}
+TIMEOUTS = {"export": 600, "apply": 1800, "verify": 1800, "rollback": 300, "audit": 3600}
 
 
 def read_dev_vars(path: Path) -> dict[str, str]:
@@ -96,3 +96,16 @@ class LocalDeps:
 
     def rollback_sql(self, batch_id: str) -> str:
         return self._node("rollback", ["scripts/alias_apply.mjs", "--rollback-sql", batch_id]).stdout
+
+    def audit_videos(self, items: list, out_dir: Path) -> list[dict]:
+        out_dir = Path(out_dir)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        inp, outp = out_dir / "audit-input.json", out_dir / "audit-output.json"
+        inp.write_text(json.dumps([{"question_id": q.question_id, "video_id": q.video_id, "answer": q.answer} for q in items],
+                                  ensure_ascii=False), encoding="utf-8")
+        self._node("audit", ["scripts/answer_audit.mjs", str(inp), str(outp)])
+        return json.loads(outp.read_text(encoding="utf-8"))
+
+    def audit_llm(self):
+        from ..llm.ollama import OllamaClient
+        return OllamaClient(self.model, base_url=OLLAMA_URL)

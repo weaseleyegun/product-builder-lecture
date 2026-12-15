@@ -20,8 +20,9 @@ class FakeDeps:
     """targets: 내보낼 곡, results: enrich 가 쓸 결과(곡 번호 → EnrichResult), fail: 실패시킬 단계 이름."""
 
     def __init__(self, tmp: Path, n_songs: int, results: dict[int, EnrichResult] | None = None, fail: str | None = None,
-                 verify_failed: list | None = None):
+                 verify_failed: list | None = None, videos: list[dict] | None = None, mech: list[dict] | None = None):
         self.tmp, self.n, self.results, self.fail = tmp, n_songs, results or {}, fail
+        self.videos, self.mech = videos or [], mech or []
         self.verify_failed = verify_failed or []
         self.calls: list[str] = []
 
@@ -31,7 +32,8 @@ class FakeDeps:
     def export_targets(self):
         self.calls.append("export")
         p = self.tmp / "targets.json"
-        p.write_text(json.dumps({"songs": [song(i).model_dump() for i in range(self.n)], "known_titles": {}}), encoding="utf-8")
+        p.write_text(json.dumps({"songs": [song(i).model_dump() for i in range(self.n)], "known_titles": {},
+                                       "videos": self.videos}), encoding="utf-8")
         return p
 
     def enrich(self, targets, out_dir):
@@ -61,6 +63,20 @@ class FakeDeps:
     def rollback_sql(self, batch_id):
         self.calls.append("rollback")
         return "-- rollback\n"
+
+    def audit_videos(self, items, out_dir):
+        self.calls.append("audit")
+        if self.fail == "audit":
+            raise StepFailed("audit", "node 폭발")
+        return self.mech
+
+    def audit_llm(self):
+        return FakeLLM()
+
+
+class FakeLLM:
+    def chat_json(self, system, user, schema):
+        return {"same_song": "no", "reason": "다른 곡"}, 0.1
 
 
 def run(tmp_path, deps, **kw):
@@ -169,3 +185,47 @@ def test_songs_that_keep_failing_are_given_up_after_three_runs(tmp_path):
     assert [s.gave_up for s in summaries] == [0, 0, 1]
     deps = FakeDeps(tmp_path, 2, {0: bad})
     assert run(tmp_path, deps).songs == 0 and "enrich" not in deps.calls
+
+
+def vid(i):
+    return {"question_id": f"v{i}", "quiz_id": "z", "quiz_title": f"퀴즈{i}", "video_id": f"vid{i}", "answer": f"가수 - 곡{i}"}
+
+
+def mech3():
+    return [{"question_id": "v0", "status": "ok", "why": "", "video_title": "t0", "channel": "c"},
+            {"question_id": "v1", "status": "mismatch", "why": "다름", "video_title": "t1", "channel": "c"},
+            {"question_id": "v2", "status": "dead", "why": "삭제", "video_title": "", "channel": ""}]
+
+
+def test_audit_runs_after_aliases_and_counts_new_suspects(tmp_path):
+    deps = FakeDeps(tmp_path, 3, videos=[vid(0), vid(1), vid(2)], mech=mech3())
+    s = run(tmp_path, deps)
+    assert s.status == "succeeded"
+    assert (s.audited, s.audit_new_suspects, s.audit_dead) == (3, 2, 1)
+    assert s.audit_suspect_list[0] == "퀴즈1 · 가수 - 곡1 ↔ t1 (다른 곡)"
+    assert s.audit_suspect_list[1] == "퀴즈2 · 가수 - 곡2 ↔ - (영상 없음)"
+    assert (tmp_path / "runs" / "auto" / "audit_state.json").exists()
+    assert deps.calls.index("audit") > deps.calls.index("enrich")
+
+
+def test_audit_runs_even_when_no_new_songs(tmp_path):
+    save_state(tmp_path / "runs" / "auto" / "state.json", {"a|t0": ["q0"]})
+    deps = FakeDeps(tmp_path, 1, videos=[vid(0), vid(1), vid(2)], mech=mech3())
+    s = run(tmp_path, deps)
+    assert s.status == "succeeded" and s.audited > 0
+    assert "enrich" not in deps.calls
+    assert (tmp_path / "runs" / "auto-20261216-040000" / "audit.md").exists()
+
+
+def test_audit_failure_does_not_change_run_status(tmp_path):
+    deps = FakeDeps(tmp_path, 3, videos=[vid(0)], mech=mech3(), fail="audit")
+    s = run(tmp_path, deps)
+    assert (s.status, s.step) == ("succeeded", "state")
+    assert "node 폭발" in s.audit_error
+    assert set(load_state(tmp_path / "runs" / "auto" / "state.json")) == {f"a|t{i}" for i in range(3)}
+
+
+def test_audit_skipped_when_run_failed_earlier(tmp_path):
+    deps = FakeDeps(tmp_path, 10, {0: result(0, ("하이", "HIGH"))}, fail="apply", videos=[vid(0)], mech=mech3())
+    s = run(tmp_path, deps)
+    assert s.status == "failed" and "audit" not in deps.calls

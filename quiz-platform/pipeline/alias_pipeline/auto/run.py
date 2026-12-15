@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from ..models import EnrichResult, Song
 from ..pipeline import load_targets, read_results
+from .audit import MAX_AUDIT, VideoQ, _KIND, apply_audit, load_audit_state, load_videos, save_audit_state, select_audit, write_audit_files
 from .review import dryrun_added, low_candidates, other_titles_from, write_review
 from .state import MAX_FAILS, bump_fails, load_fails, load_state, mark_done, save_fails, save_state, seed_from_runs, select_new
 
@@ -37,6 +38,8 @@ class Deps(Protocol):
     def apply(self, out_dir: Path, *, apply: bool, approve: Path | None) -> dict: ...
     def verify(self, batch_id: str) -> dict: ...
     def rollback_sql(self, batch_id: str) -> str: ...
+    def audit_videos(self, items: list[VideoQ], out_dir: Path) -> list[dict]: ...
+    def audit_llm(self): ...
 
 
 class RunSummary(BaseModel):
@@ -59,6 +62,13 @@ class RunSummary(BaseModel):
     rollback_sql_path: str | None = None
     high_list: list[str] = Field(default_factory=list)
     error: str | None = None
+    audited: int = 0
+    audit_new_suspects: int = 0
+    audit_dead: int = 0        # 새 의심 중 영상 없음
+    audit_llm_cleared: int = 0
+    audit_held: int = 0
+    audit_suspect_list: list[str] = Field(default_factory=list)
+    audit_error: str | None = None
 
 
 def _applied_run_dirs(runs_dir: Path) -> list[Path]:
@@ -94,7 +104,7 @@ def high_guard_tripped(songs: int, high_songs: int) -> bool:
 
 
 def run_auto(deps: Deps, *, runs_dir: Path, run_id: str, max_songs: int = 300,
-             progress: Callable[[str], None] = lambda step: None) -> RunSummary:
+             max_audit: int = MAX_AUDIT, progress: Callable[[str], None] = lambda step: None) -> RunSummary:
     runs_dir = Path(runs_dir)
     auto_dir = runs_dir / "auto"
     state_path = auto_dir / "state.json"
@@ -105,9 +115,11 @@ def run_auto(deps: Deps, *, runs_dir: Path, run_id: str, max_songs: int = 300,
         s.step = name
         progress(name)
 
+    targets_path: Path | None = None
     try:
         step("targets")
-        targets = load_targets(deps.export_targets())
+        targets_path = deps.export_targets()
+        targets = load_targets(targets_path)
         state = load_state(state_path) if state_path.exists() else seed_from_runs(_applied_run_dirs(runs_dir))
         fails = load_fails(fails_path)
         todo = select_new(targets, state, max_songs, fails)
@@ -167,6 +179,27 @@ def run_auto(deps: Deps, *, runs_dir: Path, run_id: str, max_songs: int = 300,
         s.status, s.step, s.error = "failed", e.step, e.detail[:500]
     except Exception as e:  # noqa: BLE001 — 어떤 오류든 실행 기록과 알림으로 남긴다
         s.status, s.error = "failed", f"{type(e).__name__}: {e}"[:500]
+
+    if s.status != "failed":
+        try:
+            progress("audit")
+            videos = load_videos(targets_path)
+            audit_state_path = auto_dir / "audit_state.json"
+            audit_state = load_audit_state(audit_state_path)
+            chosen = select_audit(videos, audit_state, deps.now(), max_audit)
+            if chosen:
+                audit_out = runs_dir / run_id
+                mech = deps.audit_videos(chosen, audit_out)
+                audit_state, outcome = apply_audit(chosen, mech, audit_state, deps.audit_llm(), deps.now())
+                save_audit_state(audit_state_path, audit_state)
+                write_audit_files(audit_out, auto_dir, audit_state, outcome, videos)
+                s.audited, s.audit_llm_cleared, s.audit_held = outcome.audited, outcome.llm_cleared, outcome.held
+                s.audit_new_suspects = len(outcome.new_suspects)
+                s.audit_dead = sum(1 for r in outcome.new_suspects if r["verdict"] == "dead")
+                s.audit_suspect_list = [f"{r['quiz_title']} · {r['answer']} ↔ {r['video_title'] or '-'} ({_KIND[r['verdict']]})"
+                                        for r in outcome.new_suspects[:5]]
+        except Exception as e:  # noqa: BLE001 — 점검 실패는 별칭 실행 결과를 바꾸지 않는다
+            s.audit_error = f"{type(e).__name__}: {e}"[:500]
 
     s.finished_at = deps.now().isoformat(timespec="seconds")
     auto_dir.mkdir(parents=True, exist_ok=True)
