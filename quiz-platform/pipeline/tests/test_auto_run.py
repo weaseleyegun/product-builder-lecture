@@ -80,12 +80,20 @@ def test_no_new_songs_succeeds_without_enrich_or_apply(tmp_path):
     assert runs_log(tmp_path)[0]["status"] == "succeeded"
 
 
-def test_high_guard_blocks_apply_and_marks_needs_review(tmp_path):
+def test_high_guard_blocks_apply_but_still_advances_the_queue(tmp_path):
     deps = FakeDeps(tmp_path, 10, {i: result(i, (f"하이{i}", "HIGH")) for i in range(4)})
     s = run(tmp_path, deps)
     assert s.status == "needs_review" and s.high_songs == 4
-    assert "apply" not in deps.calls
-    assert load_state(tmp_path / "runs" / "auto" / "state.json") == {}
+    assert "apply" not in deps.calls and "verify" not in deps.calls
+    # 사람이 폴더에서 HIGH 를 검토·반영하고, 다음 실행은 뒤의 곡으로 넘어간다
+    assert set(load_state(tmp_path / "runs" / "auto" / "state.json")) == {f"a|t{i}" for i in range(10)}
+
+
+def test_normal_high_rate_on_a_full_batch_is_applied(tmp_path):
+    deps = FakeDeps(tmp_path, 300, {i: result(i, (f"하이{i}", "HIGH")) for i in range(45)})   # 15%: P2 의 실제 비율
+    s = run(tmp_path, deps, max_songs=300)
+    assert s.status == "succeeded" and s.high_songs == 45
+    assert "apply" in deps.calls
 
 
 def test_apply_failure_fails_run_and_keeps_state(tmp_path):

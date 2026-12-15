@@ -15,8 +15,9 @@ from ..pipeline import load_targets, read_results
 from .review import dryrun_added, low_candidates, other_titles_from, write_review
 from .state import load_state, mark_done, save_state, seed_from_runs, select_new
 
-HIGH_MAX_SONGS = 40        # 한 실행의 HIGH 곡 수 상한
-HIGH_MAX_RATIO = 0.30      # 처리 곡 수 대비 HIGH 곡 비율 상한(처리 곡이 RATIO_MIN_SONGS 이상일 때만)
+# 검증기 이상 징후 안전장치: 처리 곡 수 대비 HIGH 곡 비율이 이보다 크면 자동 반영하지 않는다(처리 곡이 RATIO_MIN_SONGS 이상일 때만).
+# 고정 곡 수 상한(처음 설계의 40곡)은 두지 않는다: 하루 300곡이면 정상 비율(P2 실측 14.6%)로도 40곡을 넘기 때문이다.
+HIGH_MAX_RATIO = 0.30
 RATIO_MIN_SONGS = 10
 HIGH_LIST_MAX = 15
 
@@ -73,7 +74,7 @@ def _has_high(r: EnrichResult) -> bool:
 
 
 def high_guard_tripped(songs: int, high_songs: int) -> bool:
-    return high_songs > HIGH_MAX_SONGS or (songs >= RATIO_MIN_SONGS and high_songs > HIGH_MAX_RATIO * songs)
+    return songs >= RATIO_MIN_SONGS and high_songs > HIGH_MAX_RATIO * songs
 
 
 def run_auto(deps: Deps, *, runs_dir: Path, run_id: str, max_songs: int = 300,
@@ -111,37 +112,36 @@ def run_auto(deps: Deps, *, runs_dir: Path, run_id: str, max_songs: int = 300,
             s.high_list = [f"{r.song.artist} - {r.song.title} → {', '.join(a.text for a in r.aliases if a.grade == 'HIGH')}"
                            for r in highs[:HIGH_LIST_MAX]]
 
-            if high_guard_tripped(s.songs, s.high_songs):
-                s.status = "needs_review"
-            else:
-                if highs:
-                    step("apply")
-                    items = deps.apply(out_dir, apply=True, approve=None).get("items", [])
-                    s.applied = sum(1 for i in items if i.get("status") == "applied")
-                    s.unchanged = sum(1 for i in items if i.get("status") == "unchanged")
-                    s.rejected = sum(1 for i in items if i.get("status") == "rejected")
-                    step("rollback")
-                    sql_path = out_dir / "rollback.sql"
-                    sql_path.write_text(deps.rollback_sql(run_id), encoding="utf-8")
-                    s.rollback_sql_path = str(sql_path)
-                    step("verify")
-                    v = deps.verify(run_id)
-                    if v.get("failed"):
-                        raise StepFailed("verify", f"{len(v['failed'])}문제 검증 실패: " + json.dumps(v["failed"][:3], ensure_ascii=False))
+            guard = high_guard_tripped(s.songs, s.high_songs)
+            if highs and not guard:
+                step("apply")
+                items = deps.apply(out_dir, apply=True, approve=None).get("items", [])
+                s.applied = sum(1 for i in items if i.get("status") == "applied")
+                s.unchanged = sum(1 for i in items if i.get("status") == "unchanged")
+                s.rejected = sum(1 for i in items if i.get("status") == "rejected")
+                step("rollback")
+                sql_path = out_dir / "rollback.sql"
+                sql_path.write_text(deps.rollback_sql(run_id), encoding="utf-8")
+                s.rollback_sql_path = str(sql_path)
+                step("verify")
+                v = deps.verify(run_id)
+                if v.get("failed"):
+                    raise StepFailed("verify", f"{len(v['failed'])}문제 검증 실패: " + json.dumps(v["failed"][:3], ensure_ascii=False))
 
-                step("review")
-                rows = low_candidates(results, other_titles_from(results))
-                added: set[tuple[str, str]] = set()
-                if rows:
-                    approve = out_dir / "approve.dryrun.json"
-                    approve.write_text(json.dumps([{"song_key": r.key, "alias": r.text, "approve": True} for r in rows],
-                                                  ensure_ascii=False), encoding="utf-8")
-                    added = dryrun_added(deps.apply(out_dir, apply=False, approve=approve), results)
-                s.low_review = write_review(rows, added, out_dir)
+            step("review")
+            rows = low_candidates(results, other_titles_from(results))
+            added: set[tuple[str, str]] = set()
+            if rows:
+                approve = out_dir / "approve.dryrun.json"
+                approve.write_text(json.dumps([{"song_key": r.key, "alias": r.text, "approve": True} for r in rows],
+                                              ensure_ascii=False), encoding="utf-8")
+                added = dryrun_added(deps.apply(out_dir, apply=False, approve=approve), results)
+            s.low_review = write_review(rows, added, out_dir)
 
-                step("state")
-                save_state(state_path, mark_done(state, results))
-                s.status = "succeeded"
+            # 검토 필요여도 '처리함'으로 기록한다: HIGH 는 이 폴더에서 사람이 검토·반영하고(README), 다음 실행은 뒤의 곡으로 넘어간다.
+            step("state")
+            save_state(state_path, mark_done(state, results))
+            s.status = "needs_review" if guard else "succeeded"
     except StepFailed as e:
         s.status, s.step, s.error = "failed", e.step, e.detail[:500]
     except Exception as e:  # noqa: BLE001 — 어떤 오류든 실행 기록과 알림으로 남긴다

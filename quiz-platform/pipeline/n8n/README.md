@@ -39,4 +39,4 @@ Register-ScheduledTask -TaskName 'QuizRank n8n' -Action $n8n -Trigger $trg -Sett
 - 실행 기록: `docs/private/alias-runs/auto/runs.jsonl`, 처리한 곡: `auto/state.json`, 실행별 폴더: `auto-YYYYMMDD-HHMMSS/`.
 - 되돌리기: 실행 폴더의 `rollback.sql` 을 Supabase SQL 편집기에서 실행.
 - LOW 검토: 실행 폴더의 `review.md` 를 보고 `approve.template.json` 에서 승인 → `node scripts/alias_apply.mjs <폴더> --approve <폴더>\approve.template.json --live --apply`.
-- 검토 필요(needs_review): HIGH 가 40곡 초과 또는 처리 곡의 30% 초과(10곡 이상일 때). 폴더의 결과를 보고 사람이 반영.
+- 검토 필요(needs_review): HIGH 곡이 처리 곡의 30% 초과(10곡 이상일 때)면 HIGH 를 자동 반영하지 않는다(LOW 검토 목록은 만들고, 곡은 처리함으로 기록). 폴더의 results.jsonl 을 보고 괜찮으면 `node scripts/alias_apply.mjs <폴더> --live --apply` 로 반영.
