@@ -233,6 +233,7 @@ Start-ScheduledTask -TaskName 'QuizRank n8n'
 ```
 
 시작 트리거가 정상이면 90초 뒤 서비스가 `200 skipped`(20시간 규칙)로 답한다. `service.log` 에서 확인한다.
+워크플로를 다시 넣은(import·publish) 직후의 첫 시작에서는 시작 트리거가 돌지 않는다(2026-12-15 두 번 확인). 그때는 node 를 한 번 더 끄고 작업을 다시 시작하면 정상으로 돈다.
 
 **별칭 서비스 재시작**: `Stop-ScheduledTask -TaskName 'QuizRank Alias Service'` → `Start-ScheduledTask -TaskName 'QuizRank Alias Service'`. 실행 중이면 끝난 뒤에 한다.
 
