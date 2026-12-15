@@ -6,7 +6,7 @@ import { createClient } from '@supabase/supabase-js';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { groupSongs, knownTitles } from './lib/alias_targets.mjs';
+import { groupSongs, knownTitles, videoRows } from './lib/alias_targets.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 dotenv.config({ path: join(root, '.dev.vars'), quiet: true });
@@ -28,10 +28,19 @@ for (let from = 0; ; from += PAGE) {
     if (data.length < PAGE) break;
 }
 
+// 영상 점검용: 읽은 행의 quiz_id 로 퀴즈 제목을 읽는다.
+const quizTitles = new Map();
+const quizIds = [...new Set(rows.map((r) => r.quiz_id))];
+for (let i = 0; i < quizIds.length; i += PAGE) {
+    const { data, error } = await sb.from('quizzes').select('id,title').in('id', quizIds.slice(i, i + PAGE));
+    if (error) { console.error('퀴즈 조회 실패:', error.message); process.exit(1); }
+    for (const q of data) quizTitles.set(q.id, q.title);
+}
+
 const songs = groupSongs(rows);
 const out = join(root, 'docs', 'private', 'alias_targets.json');
 mkdirSync(dirname(out), { recursive: true });
-writeFileSync(out, JSON.stringify({ generated_at: new Date().toISOString(), count: songs.length, songs, known_titles: knownTitles(rows) }, null, 1));
+writeFileSync(out, JSON.stringify({ generated_at: new Date().toISOString(), count: songs.length, songs, known_titles: knownTitles(rows), videos: videoRows(rows, quizTitles) }, null, 1));
 
 const byPriority = { 0: 0, 1: 0, 2: 0 };
 for (const s of songs) byPriority[s.priority]++;

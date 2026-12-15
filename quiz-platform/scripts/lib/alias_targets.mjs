@@ -66,3 +66,14 @@ export function groupSongs(rows) {
     }
     return [...map.values()].sort((a, b) => a.priority - b.priority || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }
+
+// 영상 문제 전부를 점검용으로 내보낸다. quizTitles: quiz_id → 퀴즈 제목(없으면 '').
+export function videoRows(rows, quizTitles) {
+    return rows.map((r) => ({
+        question_id: r.id,
+        quiz_id: r.quiz_id,
+        quiz_title: quizTitles.get(r.quiz_id) || '',
+        video_id: r.video_id,
+        answer: r.answer,
+    }));
+}

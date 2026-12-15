@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { parseAnswer, scriptPriority, groupSongs, knownTitles } from '../scripts/lib/alias_targets.mjs';
+import { parseAnswer, scriptPriority, groupSongs, knownTitles, videoRows } from '../scripts/lib/alias_targets.mjs';
 
 test('parseAnswer splits on the first " - "', () => {
     assert.deepStrictEqual(parseAnswer('와다 코지 - Butter-Fly'), { artist: '와다 코지', title: 'Butter-Fly' });
@@ -46,4 +46,11 @@ test('knownTitles indexes every parsed answer title, including Hangul songs and 
         { answer: '2015' },
     ]);
     assert.deepStrictEqual(kt, { '봄날': 'bts|봄날', 'fürelise': 'beethoven|fürelise' });
+});
+
+test('videoRows keeps every video question with its quiz title', () => {
+    const rows = [{ id: 'q1', quiz_id: 'z', answer: 'IU - Blueming', video_id: 'v1', options: [] }];
+    assert.deepStrictEqual(videoRows(rows, new Map([['z', '아이유 퀴즈']])),
+        [{ question_id: 'q1', quiz_id: 'z', quiz_title: '아이유 퀴즈', video_id: 'v1', answer: 'IU - Blueming' }]);
+    assert.strictEqual(videoRows(rows, new Map())[0].quiz_title, '');
 });
