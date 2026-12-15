@@ -1,0 +1,142 @@
+import json
+from datetime import datetime
+from pathlib import Path
+
+from alias_pipeline.auto.run import RunSummary, StepFailed, run_auto
+from alias_pipeline.auto.state import load_state, save_state
+from alias_pipeline.models import EnrichResult, QuestionRef, Song, ValidatedAlias
+
+
+def song(i):
+    return Song(key=f"a|t{i}", artist="가수", title=f"Title{i}", priority=1, questions=[QuestionRef(id=f"q{i}", quiz_id="z")])
+
+
+def result(i, *aliases):
+    return EnrichResult(song=song(i), model="m",
+                        aliases=[ValidatedAlias(text=t, grade=g, sources=["youtube_ko"], yt_hits=2) for t, g in aliases])
+
+
+class FakeDeps:
+    """targets: 내보낼 곡, results: enrich 가 쓸 결과(곡 번호 → EnrichResult), fail: 실패시킬 단계 이름."""
+
+    def __init__(self, tmp: Path, n_songs: int, results: dict[int, EnrichResult] | None = None, fail: str | None = None,
+                 verify_failed: list | None = None):
+        self.tmp, self.n, self.results, self.fail = tmp, n_songs, results or {}, fail
+        self.verify_failed = verify_failed or []
+        self.calls: list[str] = []
+
+    def now(self):
+        return datetime(2026, 12, 16, 4, 0, 0)
+
+    def export_targets(self):
+        self.calls.append("export")
+        p = self.tmp / "targets.json"
+        p.write_text(json.dumps({"songs": [song(i).model_dump() for i in range(self.n)], "known_titles": {}}), encoding="utf-8")
+        return p
+
+    def enrich(self, targets, out_dir):
+        self.calls.append("enrich")
+        out_dir.mkdir(parents=True, exist_ok=True)
+        rows = [self.results.get(int(s.key.split("t")[-1]), EnrichResult(song=s, model="m")) for s in targets]
+        (out_dir / "results.jsonl").write_text("".join(r.model_dump_json() + "\n" for r in rows), encoding="utf-8")
+        return {"processed": len(rows), "errors": 0, "latency_mean_s": 1.0, "latency_p95_s": 2.0, "aborted": None}
+
+    def apply(self, out_dir, *, apply, approve):
+        self.calls.append("apply" if apply else "dryrun")
+        if apply and self.fail == "apply":
+            raise StepFailed("apply", "HTTP 503")
+        items = []
+        if apply:
+            items = [{"question_id": "q0", "kind": "aliases", "status": "applied", "added": ["하이"]}]
+        else:
+            for a in json.loads(Path(approve).read_text(encoding="utf-8")):
+                i = int(a["song_key"].split("t")[-1])
+                items.append({"question_id": f"q{i}", "kind": "aliases", "status": "dry_run_ok", "added": [a["alias"]]})
+        return {"items": items}
+
+    def verify(self, batch_id):
+        self.calls.append("verify")
+        return {"batch_id": batch_id, "checked": 1, "failed": self.verify_failed}
+
+    def rollback_sql(self, batch_id):
+        self.calls.append("rollback")
+        return "-- rollback\n"
+
+
+def run(tmp_path, deps, **kw):
+    return run_auto(deps, runs_dir=tmp_path / "runs", run_id="auto-20261216-040000", **kw)
+
+
+def runs_log(tmp_path):
+    return [json.loads(l) for l in (tmp_path / "runs" / "auto" / "runs.jsonl").read_text(encoding="utf-8").splitlines()]
+
+
+def test_no_new_songs_succeeds_without_enrich_or_apply(tmp_path):
+    save_state(tmp_path / "runs" / "auto" / "state.json", {"a|t0": ["q0"]})
+    deps = FakeDeps(tmp_path, 1)
+    s = run(tmp_path, deps)
+    assert (s.status, s.songs) == ("succeeded", 0)
+    assert deps.calls == ["export"]
+    assert runs_log(tmp_path)[0]["status"] == "succeeded"
+
+
+def test_high_guard_blocks_apply_and_marks_needs_review(tmp_path):
+    deps = FakeDeps(tmp_path, 10, {i: result(i, (f"하이{i}", "HIGH")) for i in range(4)})
+    s = run(tmp_path, deps)
+    assert s.status == "needs_review" and s.high_songs == 4
+    assert "apply" not in deps.calls
+    assert load_state(tmp_path / "runs" / "auto" / "state.json") == {}
+
+
+def test_apply_failure_fails_run_and_keeps_state(tmp_path):
+    deps = FakeDeps(tmp_path, 10, {0: result(0, ("하이", "HIGH"))}, fail="apply")
+    s = run(tmp_path, deps)
+    assert (s.status, s.step) == ("failed", "apply")
+    assert "503" in s.error
+    assert load_state(tmp_path / "runs" / "auto" / "state.json") == {}
+
+
+def test_verify_failure_fails_run_but_keeps_rollback_sql(tmp_path):
+    deps = FakeDeps(tmp_path, 10, {0: result(0, ("하이", "HIGH"))}, verify_failed=[{"question_id": "q0", "problems": ["x"]}])
+    s = run(tmp_path, deps)
+    assert (s.status, s.step) == ("failed", "verify")
+    assert Path(s.rollback_sql_path).read_text(encoding="utf-8") == "-- rollback\n"
+
+
+def test_low_only_skips_apply_and_writes_review(tmp_path):
+    deps = FakeDeps(tmp_path, 3, {1: result(1, ("봄날", "LOW"), ("가수 Title1", "LOW"))})
+    s = run(tmp_path, deps)
+    assert s.status == "succeeded" and s.low_review == 1
+    assert "apply" not in deps.calls and "dryrun" in deps.calls
+    tpl = json.loads((Path(s.out_dir) / "approve.template.json").read_text(encoding="utf-8"))
+    assert tpl == [{"song_key": "a|t1", "alias": "봄날", "approve": False}]
+    assert load_state(tmp_path / "runs" / "auto" / "state.json") == {f"a|t{i}": [f"q{i}"] for i in range(3)}
+
+
+def test_success_records_summary_and_high_list(tmp_path):
+    deps = FakeDeps(tmp_path, 10, {0: result(0, ("하이", "HIGH"))})
+    s = run(tmp_path, deps)
+    assert s.status == "succeeded"
+    assert (s.songs, s.high_songs, s.applied) == (10, 1, 1)
+    assert s.high_list == ["가수 - Title0 → 하이"]
+    assert deps.calls == ["export", "enrich", "apply", "rollback", "verify"]
+    log = runs_log(tmp_path)
+    assert log[-1]["run_id"] == "auto-20261216-040000" and log[-1]["latency_p95_s"] == 2.0
+
+
+def test_state_seeded_from_applied_runs_on_first_run(tmp_path):
+    old = tmp_path / "runs" / "kall-reviewed"
+    old.mkdir(parents=True)
+    (old / "results.jsonl").write_text(result(0).model_dump_json() + "\n", encoding="utf-8")
+    (old / "apply-apply-2026-12-15.json").write_text("{}", encoding="utf-8")
+    trial = tmp_path / "runs" / "trial5"          # 반영하지 않은 시험 실행은 '처리함'이 아니다
+    trial.mkdir()
+    (trial / "results.jsonl").write_text(result(1).model_dump_json() + "\n", encoding="utf-8")
+    deps = FakeDeps(tmp_path, 2)
+    s = run(tmp_path, deps)
+    assert s.songs == 1
+    assert set(load_state(tmp_path / "runs" / "auto" / "state.json")) == {"a|t0", "a|t1"}
+
+
+def test_summary_is_json_serializable():
+    assert RunSummary(run_id="r", status="running", step="enrich", started_at="t").model_dump_json()
