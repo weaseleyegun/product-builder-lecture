@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { classify, isStale } from '../scripts/lib/answer_audit.mjs';
+import { classify, isStale, cacheable } from '../scripts/lib/answer_audit.mjs';
 
 const ok = (title, author) => ({ ok: true, title, author, fetched_at: '2026-12-15T00:00:00Z' });
 test('classify: matching video is ok', () => assert.strictEqual(classify('IU - Blueming', ok('IU(아이유) _ Blueming MV', '이지금 [IU Official]')).status, 'ok'));
@@ -17,4 +17,11 @@ test('isStale: missing fetched_at or older than 30 days', () => {
     assert.strictEqual(isStale(ok('t', 'a'), now), false);
     assert.strictEqual(isStale({ ...ok('t', 'a'), fetched_at: '2026-11-10T00:00:00Z' }, now), true);
     assert.strictEqual(isStale(undefined, now), true);
+});
+
+test('classify: removed video is dead even when the answer has no " - "', () => assert.strictEqual(classify('Blueming', { ok: false, status: 404 }).status, 'dead'));
+test('cacheable: only successes and 401/403/404 are persisted', () => {
+    assert.strictEqual(cacheable({ ok: true, title: 't' }), true);
+    for (const status of [401, 403, 404]) assert.strictEqual(cacheable({ ok: false, status }), true);
+    for (const status of [0, 429, 500, 503]) assert.strictEqual(cacheable({ ok: false, status }), false);
 });
