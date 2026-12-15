@@ -129,13 +129,17 @@ def test_state_seeded_from_applied_runs_on_first_run(tmp_path):
     old.mkdir(parents=True)
     (old / "results.jsonl").write_text(result(0).model_dump_json() + "\n", encoding="utf-8")
     (old / "apply-apply-2026-12-15.json").write_text("{}", encoding="utf-8")
+    split = tmp_path / "runs" / "kall-split"        # 나눠서 반영해 리포트는 없지만 rollback.sql 이 있는 배치
+    split.mkdir()
+    (split / "results.jsonl").write_text(result(2).model_dump_json() + "\n", encoding="utf-8")
+    (split / "rollback.sql").write_text("--", encoding="utf-8")
     trial = tmp_path / "runs" / "trial5"          # 반영하지 않은 시험 실행은 '처리함'이 아니다
     trial.mkdir()
     (trial / "results.jsonl").write_text(result(1).model_dump_json() + "\n", encoding="utf-8")
-    deps = FakeDeps(tmp_path, 2)
+    deps = FakeDeps(tmp_path, 3)
     s = run(tmp_path, deps)
     assert s.songs == 1
-    assert set(load_state(tmp_path / "runs" / "auto" / "state.json")) == {"a|t0", "a|t1"}
+    assert set(load_state(tmp_path / "runs" / "auto" / "state.json")) == {"a|t0", "a|t1", "a|t2"}
 
 
 def test_summary_is_json_serializable():

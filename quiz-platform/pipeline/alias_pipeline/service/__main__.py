@@ -1,0 +1,46 @@
+"""python -m alias_pipeline.service  → 127.0.0.1:8765 에서 별칭 자동 실행 API 를 띄운다.
+
+.dev.vars 의 PIPELINE_TOKEN(16자 이상)이 필요하다. 창 없이(pythonw) 띄우면 출력은 alias-runs/auto/service.log 로 간다."""
+import sys
+
+HOST, PORT = "127.0.0.1", 8765
+
+
+def main() -> int:
+    from ..config import OLLAMA_URL, REPO, RUNS_DIR
+    from ..auto.deps import LocalDeps, read_dev_vars
+
+    log_dir = RUNS_DIR / "auto"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    if sys.stdout is None or sys.stderr is None:      # pythonw: 콘솔이 없다
+        f = open(log_dir / "service.log", "a", encoding="utf-8", buffering=1)  # noqa: SIM115
+        sys.stdout = sys.stdout or f
+        sys.stderr = sys.stderr or f
+
+    token = read_dev_vars(REPO / ".dev.vars").get("PIPELINE_TOKEN", "")
+    if len(token) < 16:
+        print(".dev.vars 에 PIPELINE_TOKEN(16자 이상)이 필요합니다.", file=sys.stderr)
+        return 1
+
+    import httpx
+    import uvicorn
+
+    from ..auto.run import run_auto
+    from .app import create_app
+
+    def ollama_ok() -> bool:
+        try:
+            return httpx.get(f"{OLLAMA_URL}/api/tags", timeout=3).status_code == 200
+        except httpx.HTTPError:
+            return False
+
+    def runner(run_id, max_songs, progress):
+        return run_auto(LocalDeps(REPO, log=print), runs_dir=RUNS_DIR, run_id=run_id, max_songs=max_songs, progress=progress)
+
+    app = create_app(token=token, runner=runner, runs_dir=RUNS_DIR, ollama_ok=ollama_ok)
+    uvicorn.run(app, host=HOST, port=PORT, log_level="info")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

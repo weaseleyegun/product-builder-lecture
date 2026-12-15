@@ -60,11 +60,12 @@ class RunSummary(BaseModel):
 
 
 def _applied_run_dirs(runs_dir: Path) -> list[Path]:
-    """실제로 운영에 반영한(apply-apply-*.json 이 있는) 사람 실행 폴더. 시험 실행·평가 폴더는 '처리함'이 아니다."""
+    """실제로 운영에 반영한 사람 실행 폴더: apply-apply-*.json(반영 리포트) 또는 rollback.sql(나눠서 반영한 배치) 이 있다.
+    시험 실행·평가 폴더는 '처리함'이 아니다."""
     if not runs_dir.exists():
         return []
     return sorted(d for d in runs_dir.iterdir()
-                  if d.is_dir() and not d.name.startswith("auto") and any(d.glob("apply-apply-*.json")))
+                  if d.is_dir() and not d.name.startswith("auto") and (any(d.glob("apply-apply-*.json")) or (d / "rollback.sql").exists()))
 
 
 def _has_high(r: EnrichResult) -> bool:
