@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from ..models import EnrichResult, Song
 from ..pipeline import load_targets, read_results
 from .audit import MAX_AUDIT, VideoQ, _KIND, apply_audit, load_audit_state, load_videos, save_audit_state, select_audit, write_audit_files
+from .monitor import write_report
 from .review import dryrun_added, low_candidates, other_titles_from, write_review
 from .state import MAX_FAILS, bump_fails, load_fails, load_state, mark_done, save_fails, save_state, seed_from_runs, select_new
 
@@ -205,4 +206,8 @@ def run_auto(deps: Deps, *, runs_dir: Path, run_id: str, max_songs: int = 300,
     auto_dir.mkdir(parents=True, exist_ok=True)
     with (auto_dir / "runs.jsonl").open("a", encoding="utf-8") as f:
         f.write(s.model_dump_json() + "\n")
+    try:
+        write_report(runs_dir, targets_path)
+    except Exception:  # noqa: BLE001 — 리포트 실패는 실행 결과를 바꾸지 않는다
+        pass
     return s
