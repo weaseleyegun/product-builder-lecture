@@ -119,3 +119,40 @@ def test_load_videos_and_state_roundtrip(tmp_path):
     assert load_audit_state(tmp_path / "none.json") == {}
     save_audit_state(tmp_path / "s.json", {"q": {"verdict": "ok"}})
     assert load_audit_state(tmp_path / "s.json") == {"q": {"verdict": "ok"}}
+
+
+class SweepDeps:
+    def __init__(self, tmp, n):
+        self.tmp, self.n = tmp, n
+
+    def now(self):
+        return NOW
+
+    def export_targets(self):
+        import json
+        p = self.tmp / "targets.json"
+        p.write_text(json.dumps({"songs": [], "known_titles": {}, "videos": [vq(i).model_dump() for i in range(self.n)]}),
+                     encoding="utf-8")
+        return p
+
+    def audit_videos(self, items, out_dir):
+        return [mrow(q, "match") for q in items]
+
+    def audit_llm(self):
+        return FakeLLM("yes")
+
+
+def test_sweep_refuses_while_a_run_is_active(tmp_path):
+    from alias_pipeline.auto.audit_cli import sweep
+    (tmp_path / "runs" / "auto").mkdir(parents=True)
+    (tmp_path / "runs" / "auto" / "current.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(RuntimeError):
+        sweep(SweepDeps(tmp_path, 3), tmp_path / "runs", "audit-sweep-x", max_audit=None)
+
+
+def test_sweep_all_ignores_the_daily_cap(tmp_path):
+    from alias_pipeline.auto.audit_cli import sweep
+    assert sweep(SweepDeps(tmp_path, 5), tmp_path / "r1", "s", max_audit=None).audited == 5
+    assert sweep(SweepDeps(tmp_path, 5), tmp_path / "r2", "s", max_audit=2).audited == 2
+    assert (tmp_path / "r1" / "s" / "audit.json").exists()
+    assert (tmp_path / "r1" / "auto" / "audit_state.json").exists()

@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from ..models import EnrichResult, Song
 from ..pipeline import load_targets, read_results
-from .audit import MAX_AUDIT, VideoQ, _KIND, apply_audit, load_audit_state, load_videos, save_audit_state, select_audit, write_audit_files
+from .audit import MAX_AUDIT, VideoQ, _KIND, load_videos, run_audit_pass
 from .monitor import write_report
 from .review import dryrun_added, low_candidates, other_titles_from, write_review
 from .state import MAX_FAILS, bump_fails, load_fails, load_state, mark_done, save_fails, save_state, seed_from_runs, select_new
@@ -185,15 +185,8 @@ def run_auto(deps: Deps, *, runs_dir: Path, run_id: str, max_songs: int = 300,
         try:
             progress("audit")
             videos = load_videos(targets_path)
-            audit_state_path = auto_dir / "audit_state.json"
-            audit_state = load_audit_state(audit_state_path)
-            chosen = select_audit(videos, audit_state, deps.now(), max_audit)
-            if chosen:
-                audit_out = runs_dir / run_id
-                mech = deps.audit_videos(chosen, audit_out)
-                audit_state, outcome = apply_audit(chosen, mech, audit_state, deps.audit_llm(), deps.now())
-                save_audit_state(audit_state_path, audit_state)
-                write_audit_files(audit_out, auto_dir, audit_state, outcome, videos)
+            outcome = run_audit_pass(deps, videos, auto_dir, runs_dir / run_id, max_audit)
+            if outcome:
                 s.audited, s.audit_llm_cleared, s.audit_held = outcome.audited, outcome.llm_cleared, outcome.held
                 s.audit_new_suspects = len(outcome.new_suspects)
                 s.audit_dead = sum(1 for r in outcome.new_suspects if r["verdict"] == "dead")

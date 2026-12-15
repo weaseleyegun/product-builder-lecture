@@ -175,3 +175,17 @@ def write_audit_files(out_dir: Path, auto_dir: Path, state: AuditState, outcome:
     open_rows.sort(key=lambda r: r["_at"], reverse=True)
     (auto_dir / "audit-open.md").write_text(
         f"# 열린 의심 {len(open_rows)}건\n\n" + _table(open_rows), encoding="utf-8")
+
+
+def run_audit_pass(deps, videos: list[VideoQ], auto_dir: Path, out_dir: Path, max_audit: int) -> AuditOutcome | None:
+    """고르기 → 영상 확인 → 판정 → 상태 저장 → 파일. 매일 실행과 첫 전수 점검이 같이 쓴다. 고를 것이 없으면 None."""
+    state_path = Path(auto_dir) / "audit_state.json"
+    state = load_audit_state(state_path)
+    chosen = select_audit(videos, state, deps.now(), max_audit)
+    if not chosen:
+        return None
+    mech = deps.audit_videos(chosen, out_dir)
+    state, outcome = apply_audit(chosen, mech, state, deps.audit_llm(), deps.now())
+    save_audit_state(state_path, state)
+    write_audit_files(out_dir, auto_dir, state, outcome, videos)
+    return outcome
