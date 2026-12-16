@@ -108,3 +108,43 @@ def test_malformed_generation_row_does_not_stop_report(tmp_path):
     (auto / "gen_runs.jsonl").write_text(json.dumps(bad) + "\n", encoding="utf-8")
     md = write_report(tmp_path, None).read_text(encoding="utf-8")
     assert "생성 섹션 읽기 실패: TypeError" in md and "## 점검" in md
+
+
+# ---- P6 홍보·유입 ----
+def _promo_rows(n):
+    return [{"run_id": f"promo-2026121{i}-090000", "status": "succeeded" if i % 2 else "skipped", "started_at": f"2026-12-1{i}T09:00:00",
+             "videos": ["A1.mp4", "B1.mp4"][: i % 3], "short": ["B: 곡 부족"] if i == 3 else []} for i in range(n)]
+
+
+def test_promo_section_lists_runs_and_ref_table(tmp_path):
+    auto = tmp_path / "auto"
+    auto.mkdir()
+    (auto / "promo_runs.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in _promo_rows(9)), encoding="utf-8")
+    stats = {"generated_at": "2026-12-17T01:00:00Z", "rows": [
+        {"ref": "small", "plays7": 1, "sessions7": 1, "plays28": 5, "sessions28": 2},
+        {"ref": "(none)", "plays7": 9, "sessions7": 4, "plays28": 90, "sessions28": 30},
+        {"ref": "yt-a1", "plays7": 3, "sessions7": 2, "plays28": 40, "sessions28": 10}]}
+    (auto / "ref_stats.json").write_text(json.dumps(stats), encoding="utf-8")
+    md = write_report(tmp_path, None).read_text(encoding="utf-8")
+    assert "## 홍보·유입" in md
+    assert "| 출처 | 7일 플레이 | 7일 세션 | 28일 플레이 | 28일 세션 |" in md
+    assert "2026-12-17T01:00:00Z" in md
+    assert md.index("(출처 없음)") < md.index("yt-a1") < md.index("small")
+    assert "(none)" not in md
+    assert md.count("promo-2026121") == 7   # 최근 7개만
+    assert "B: 곡 부족" in md
+    assert md.index("## 홍보·유입") < md.index("지표 뜻은")
+
+
+def test_promo_section_absent_without_data(tmp_path):
+    (tmp_path / "auto").mkdir()
+    assert "## 홍보·유입" not in write_report(tmp_path, None).read_text(encoding="utf-8")
+
+
+def test_broken_promo_log_does_not_break_report(tmp_path):
+    auto = tmp_path / "auto"
+    auto.mkdir()
+    (auto / "promo_runs.jsonl").write_text(json.dumps({"run_id": "promo-x", "videos": 5, "short": 7}) + "\n", encoding="utf-8")
+    (auto / "ref_stats.json").write_text("{not json", encoding="utf-8")
+    md = write_report(tmp_path, None).read_text(encoding="utf-8")
+    assert "## 점검" in md

@@ -246,3 +246,78 @@ def test_generate_waits_for_ollama(tmp_path):
                               ollama_ok=lambda: next(answers), ollama_wait=300, ollama_poll=10, sleep=sleeps.append))
     wait_done(c, c.post("/generate", json={"kind": "song_quiz"}, headers=AUTH).json()["run_id"])
     assert sleeps == [10] and len(gen.calls) == 1
+
+
+# ---- P6 홍보 ----
+from alias_pipeline.promo.run import PromoSummary  # noqa: E402
+
+
+class Promo:
+    def __init__(self, gate: threading.Event | None = None, boom: str | None = None):
+        self.gate, self.boom, self.calls = gate, boom, []
+
+    def __call__(self, run_id, force, progress):
+        self.calls.append((run_id, force))
+        progress("pool")
+        if self.gate:
+            self.gate.wait(5)
+        if self.boom:
+            raise RuntimeError(self.boom)
+        return PromoSummary(run_id=run_id, status="succeeded", started_at=NOW.isoformat(), finished_at=NOW.isoformat(),
+                            videos=["A1.mp4"])
+
+
+def promo_client(tmp_path, promoter, generator=None, runner=None):
+    return TestClient(create_app(token=TOKEN, runner=runner or Runner(), runs_dir=tmp_path, clock=lambda: NOW,
+                                 ollama_ok=lambda: True, generator=generator, promoter=promoter))
+
+
+def test_promo_returns_202_and_finishes(tmp_path):
+    gate = threading.Event()
+    p = Promo(gate=gate)
+    c = promo_client(tmp_path, p)
+    r = c.post("/promo", json={"force": True}, headers=AUTH)
+    assert r.status_code == 202 and r.json()["run_id"] == "promo-20261216-090000"
+    run_id = r.json()["run_id"]
+    live = c.get(f"/runs/{run_id}", headers=AUTH).json()
+    assert live["status"] == "running" and live["step"] == "pool"
+    gate.set()
+    done = wait_done(c, run_id)
+    assert done["status"] == "succeeded" and done["videos"] == ["A1.mp4"]
+    assert p.calls == [(run_id, True)]
+
+
+def test_promo_conflicts_with_running_generate(tmp_path):
+    gate = threading.Event()
+    c = promo_client(tmp_path, Promo(), generator=Gen(GL(tmp_path), gate=gate))
+    gen_id = c.post("/generate", json={"kind": "song_quiz"}, headers=AUTH).json()["run_id"]
+    r = c.post("/promo", json={}, headers=AUTH)
+    assert r.status_code == 409 and r.json()["error"] == "running"
+    gate.set()
+    wait_done(c, gen_id)
+
+
+def test_promo_exception_releases_lock_and_logs_failure(tmp_path):
+    c = promo_client(tmp_path, Promo(boom="kaboom " + "x" * 600))
+    run_id = c.post("/promo", json={}, headers=AUTH).json()["run_id"]
+    r = wait_done(c, run_id)
+    assert r["status"] == "failed" and "kaboom" in r["error"] and len(r["error"]) <= 500
+    rows = [json.loads(x) for x in (tmp_path / "auto" / "promo_runs.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert len(rows) == 1 and rows[0]["run_id"] == run_id and rows[0]["status"] == "failed"
+    assert not (tmp_path / "auto" / "runs.jsonl").exists()
+    assert c.post("/promo", json={}, headers=AUTH).status_code == 202
+
+
+def test_promo_without_promoter_is_503(tmp_path):
+    c = client(tmp_path, Runner())
+    assert c.post("/promo", json={}, headers=AUTH).status_code == 503
+    assert c.post("/promo", json={}).status_code == 401
+
+
+def test_get_run_finds_promo_from_log(tmp_path):
+    (tmp_path / "auto").mkdir(parents=True)
+    row = PromoSummary(run_id="promo-20261215-090000", status="succeeded", started_at=NOW.isoformat(), community="refX")
+    (tmp_path / "auto" / "promo_runs.jsonl").write_text(row.model_dump_json() + "\n", encoding="utf-8")
+    c = promo_client(tmp_path, Promo())
+    assert c.get("/runs/promo-20261215-090000", headers=AUTH).json()["community"] == "refX"
+    assert c.get("/runs/promo-nope", headers=AUTH).status_code == 404

@@ -46,8 +46,16 @@ def main() -> int:
     def generator(run_id, kind, force, progress):
         return run_generate(gen_deps, runs_dir=RUNS_DIR, run_id=run_id, kind=kind, force=force, progress=progress)
 
+    from ..promo.deps import LocalPromoDeps
+    from ..promo.run import run_promo
+
+    promo_deps = LocalPromoDeps(REPO, log=print)
+
+    def promoter(run_id, force, progress):
+        return run_promo(promo_deps, runs_dir=RUNS_DIR, run_id=run_id, force=force, progress=progress)
+
     app = create_app(token=token, runner=runner, runs_dir=RUNS_DIR, ollama_ok=ollama_ok,
-                     ollama_wait=OLLAMA_WAIT_S, generator=generator, scrub=gen_deps.scrub)
+                     ollama_wait=OLLAMA_WAIT_S, generator=generator, promoter=promoter, scrub=gen_deps.scrub)
     uvicorn.run(app, host=HOST, port=PORT, log_level="info")
     return 0
 

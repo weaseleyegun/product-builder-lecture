@@ -69,8 +69,38 @@ def build_gen_section(gen_runs: list[dict], state, config: dict, now: datetime, 
     return L
 
 
+def _read_json(path: Path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def build_promo_section(promo_runs: list[dict], ref_stats: dict | None, now: datetime) -> list[str]:
+    """P6 홍보·유입 섹션. 홍보 기록도 출처 통계도 없으면 빈 목록(섹션 없음)."""
+    rows = (ref_stats or {}).get("rows") or []
+    if not promo_runs and not rows:
+        return []
+    L = ["## 홍보·유입", ""]
+    if promo_runs:
+        L += ["| 날짜 | 실행 | 상태 | 영상 | 부족 사유 |", "|---|---|---|---|---|"]
+        for r in reversed(promo_runs[-7:]):
+            why = "; ".join(str(x) for x in r.get("short") or []) or r.get("reason") or (r.get("error") or "")[:60] or "-"
+            L.append(f"| {str(r.get('started_at') or '')[:16]} | {r.get('run_id', '?')} | {r.get('status', '?')} "
+                     f"| {len(r.get('videos') or [])} | {why} |")
+        L.append("")
+    if rows:
+        L += ["| 출처 | 7일 플레이 | 7일 세션 | 28일 플레이 | 28일 세션 |", "|---|---|---|---|---|"]
+        for r in sorted(rows, key=lambda r: _n(r, "plays28"), reverse=True):
+            ref = "(출처 없음)" if r.get("ref") == "(none)" else r.get("ref", "?")
+            L.append(f"| {ref} | {_n(r, 'plays7')} | {_n(r, 'sessions7')} | {_n(r, 'plays28')} | {_n(r, 'sessions28')} |")
+        L.append("")
+        L += [f"- 출처 통계 기준: {(ref_stats or {}).get('generated_at') or '알 수 없음'}", ""]
+    return L
+
+
 def build_report(runs: list[dict], *, songs_done: int, songs_total: int | None, open_suspects: int, dead_open: int,
-                 gen: list[str] | None = None) -> str:
+                 gen: list[str] | None = None, promo: list[str] | None = None) -> str:
     L = ["# 별칭 자동 실행 리포트", ""]
     remaining = "알 수 없음" if songs_total is None else str(max(songs_total - songs_done, 0))
     total_txt = "알 수 없음" if songs_total is None else str(songs_total)
@@ -101,6 +131,7 @@ def build_report(runs: list[dict], *, songs_done: int, songs_total: int | None, 
     L += ["## 점검", "", f"- 열린 의심: {open_suspects}", f"- 영상 없음(열린 것 중): {dead_open}",
           f"- LLM 이 걸러낸 오탐 비율(근사): {ratio}", ""]
     L += gen or []
+    L += promo or []
     L += [f"지표 뜻은 {GUIDE}", ""]
     return "\n".join(L)
 
@@ -125,8 +156,12 @@ def write_report(runs_dir: Path, targets_path: Path | None) -> Path:
                                 load_config(auto / "generate_config.json"), datetime.now())
     except Exception as e:  # noqa: BLE001 — 깨진 생성 기록 한 줄이 별칭 리포트를 막으면 안 된다
         gen = ["## 생성", "", f"생성 섹션 읽기 실패: {type(e).__name__}", ""]
+    try:   # 홍보 섹션이 깨져도 별칭 리포트는 쓴다
+        promo = build_promo_section(_read_runs(auto / "promo_runs.jsonl"), _read_json(auto / "ref_stats.json"), datetime.now())
+    except Exception as e:  # noqa: BLE001
+        promo = ["## 홍보·유입", "", f"홍보 섹션 읽기 실패: {type(e).__name__}", ""]
     md = build_report(runs, songs_done=len(load_state(auto / "state.json")), songs_total=total,
-                      open_suspects=len(suspects), dead_open=sum(1 for r in suspects if r.get("verdict") == "dead"), gen=gen)
+                      open_suspects=len(suspects), dead_open=sum(1 for r in suspects if r.get("verdict") == "dead"), gen=gen, promo=promo)
     out = auto / "report.md"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(md, encoding="utf-8")

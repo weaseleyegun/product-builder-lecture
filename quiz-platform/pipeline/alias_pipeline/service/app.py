@@ -3,6 +3,7 @@
 - POST /runs   : 실행 시작(202 {run_id}). 이미 실행 중이면 409, 최근 20시간 안에 끝난 실행이 있으면 200 {skipped}.
 - GET  /runs/{id}: 진행 중이면 status=running 과 단계(step), 끝났으면 RunSummary.
 - POST /generate: P5 생성 한 번(202 {run_id:"gen-..."}). 별칭 실행이든 생성이든 하나라도 돌고 있으면 409, 모르는 kind 는 400.
+- POST /promo   : P6 홍보 묶음 한 번(202 {run_id:"promo-..."}). 하나라도 돌고 있으면 409, 홍보 실행기가 없으면 503.
 - GET  /health : 서비스·Ollama 상태와 마지막 실행.
 실행은 백그라운드 스레드 하나에서 한 번에 하나만 돈다. 실행 중에는 auto/current.json 을 남겨 두고, 서비스가 실행 중에
 죽었다면 다음 시작 때 그 실행을 failed(interrupted) 로 기록한다."""
@@ -20,17 +21,23 @@ from pydantic import BaseModel, Field
 
 from ..auto.run import RunSummary
 from ..generate.run import GenSummary
+from ..promo.run import PromoSummary
 
 SKIP_WITHIN = timedelta(hours=20)
 DONE_FOR_SKIP = {"succeeded", "needs_review"}   # 검토 필요도 '오늘 할 일은 했다'로 본다(같은 곡을 하루에 여러 번 다시 돌리지 않게)
 
 Runner = Callable[[str, int, Callable[[str], None]], RunSummary]
 Generator = Callable[[str, str, bool, Callable[[str], None]], GenSummary]   # (run_id, kind, force, progress)
+Promoter = Callable[[str, bool, Callable[[str], None]], PromoSummary]   # (run_id, force, progress)
 GEN_KINDS = {"song_quiz"}
 
 
 class GenerateRequest(BaseModel):
     kind: str = "song_quiz"
+    force: bool = False
+
+
+class PromoRequest(BaseModel):
     force: bool = False
 
 
@@ -41,7 +48,7 @@ class RunRequest(BaseModel):
 
 def create_app(*, token: str, runner: Runner, runs_dir: Path, clock: Callable[[], datetime] = datetime.now,
                ollama_ok: Callable[[], bool] = lambda: False, ollama_wait: float = 0, ollama_poll: float = 10,
-               sleep: Callable[[float], None] = time.sleep, generator: Generator | None = None,
+               sleep: Callable[[float], None] = time.sleep, generator: Generator | None = None, promoter: Promoter | None = None,
                scrub: Callable[[str], str] = lambda s: s) -> FastAPI:
     """ollama_wait: 실행 시작 전 Ollama 가 켜지기를 기다리는 최대 초. 부팅 직후 Ollama 가 서비스보다 늦게 뜨는 경우를 메운다.
     기다려도 꺼져 있으면 그대로 시작하고, 러너가 'Ollama 연결 안 됨' 으로 실패를 기록한다."""
@@ -50,6 +57,7 @@ def create_app(*, token: str, runner: Runner, runs_dir: Path, clock: Callable[[]
     auto_dir = Path(runs_dir) / "auto"
     runs_log, current_path = auto_dir / "runs.jsonl", auto_dir / "current.json"
     gen_log = auto_dir / "gen_runs.jsonl"   # 생성 실행 기록(run_generate 가 쓴다). 별칭 runs.jsonl 과 섞지 않는다
+    promo_log = auto_dir / "promo_runs.jsonl"   # 홍보 실행 기록(run_promo 가 쓴다)
     lock = threading.Lock()
     state: dict = {"current": None, "finished": {}}
 
@@ -127,6 +135,21 @@ def create_app(*, token: str, runner: Runner, runs_dir: Path, clock: Callable[[]
             state["finished"][s.run_id] = result
             state["current"] = None
 
+    def promo_worker(s: PromoSummary, force: bool) -> None:
+        def progress(step: str) -> None:
+            s.step = step   # 홍보에는 LLM 이 없어 Ollama 를 기다리지 않는다
+        try:
+            result = promoter(s.run_id, force, progress)   # 정상 종료 기록은 run_promo 가 이미 남겼다
+        except Exception as e:  # noqa: BLE001 — 실행기가 예외를 던질 때만 여기서 실패 기록을 남긴다
+            result = s.model_copy(update={"status": "failed", "finished_at": clock().isoformat(timespec="seconds"),
+                                          "error": scrub(f"{type(e).__name__}: {e}")[:500]})
+            auto_dir.mkdir(parents=True, exist_ok=True)
+            with promo_log.open("a", encoding="utf-8") as f:
+                f.write(result.model_dump_json() + "\n")
+        with lock:
+            state["finished"][s.run_id] = result
+            state["current"] = None
+
     @app.get("/health")
     def health():
         log = read_log()
@@ -176,6 +199,21 @@ def create_app(*, token: str, runner: Runner, runs_dir: Path, clock: Callable[[]
         threading.Thread(target=gen_worker, args=(s, req.kind, req.force), daemon=True).start()
         return JSONResponse({"run_id": s.run_id}, status_code=202)
 
+    @app.post("/promo")
+    def promo(req: PromoRequest):
+        if promoter is None:
+            return JSONResponse({"error": "promoter_not_configured"}, status_code=503)
+        with lock:
+            cur = state["current"]
+            if cur is not None:
+                return JSONResponse({"error": "running", "run_id": cur.run_id}, status_code=409)
+            now = clock()
+            s = PromoSummary(run_id=f"promo-{now:%Y%m%d-%H%M%S}", status="running", step="queued",
+                             started_at=now.isoformat(timespec="seconds"))
+            state["current"] = s
+        threading.Thread(target=promo_worker, args=(s, req.force), daemon=True).start()
+        return JSONResponse({"run_id": s.run_id}, status_code=202)
+
     @app.get("/runs/{run_id}")
     def get_run(run_id: str):
         cur = state["current"]
@@ -183,7 +221,8 @@ def create_app(*, token: str, runner: Runner, runs_dir: Path, clock: Callable[[]
             return cur
         if run_id in state["finished"]:
             return state["finished"][run_id]
-        for row in reversed(read_log(gen_log if run_id.startswith("gen-") else runs_log)):
+        path = gen_log if run_id.startswith("gen-") else promo_log if run_id.startswith("promo-") else runs_log
+        for row in reversed(read_log(path)):
             if row.get("run_id") == run_id:
                 return row
         raise HTTPException(status_code=404, detail="not found")
