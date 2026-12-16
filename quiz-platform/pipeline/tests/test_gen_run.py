@@ -52,6 +52,7 @@ class FakeLLM:
 
     def chat_json(self, system, user, schema=None, max_tokens=None):
         self.calls += 1
+        self.last_user = user
         if self.down:
             raise LLMUnavailable("ollama unreachable: ConnectError")
         if "songs" in schema["properties"]:
@@ -562,7 +563,7 @@ def test_spares_fill_in_when_assemble_drops_songs(tmp_path, one_topic):
     assert [f"{x['artist']} - {x['title']}" for x in verdict["songs"]] == answers
 
 
-def test_existing_quiz_songs_are_avoided(tmp_path, one_topic):
+def test_existing_quiz_songs_are_not_filtered_only_overlap_rule_applies(tmp_path, one_topic):
     from alias_pipeline.text import norm
     one_topic(sm_topic())
     old = [{"key": norm(f"가수{i:02d}") + "|" + norm(f"Song{i:02d}"), "artist": f"가수{i:02d}", "title": f"Song{i:02d}",
@@ -570,8 +571,15 @@ def test_existing_quiz_songs_are_avoided(tmp_path, one_topic):
     d = FakeDeps(tmp_path, FakeLLM(songs(36)), targets={"songs": old, "videos": []})
     s = run(d, tmp_path)
     sent = {x["title"] for x in d.cmds("resolve")[0]}
-    assert sent.isdisjoint({"Song00", "Song01", "Song02"}) and len(sent) == 33
+    assert {"Song00", "Song01", "Song02"} <= sent and len(sent) == 36   # 기존 곡도 후보로 남는다
     assert s.status == "succeeded"
+    assert "Song00" not in d._llm.last_user                              # 프롬프트에도 기존 곡을 적지 않는다
+    # 기존 퀴즈 하나와 50% 넘게 겹치면 overlaps 규칙으로 떨어진다
+    tmp2 = tmp_path / "b"
+    tmp2.mkdir()
+    many = [{**old[0], "key": norm(f"가수{i:02d}") + "|" + norm(f"Song{i:02d}")} for i in range(20)]
+    s = run(FakeDeps(tmp2, FakeLLM(songs(36)), targets={"songs": many, "videos": []}), tmp2)
+    assert s.attempts[0]["stage_failed"] == "overlap"
 
 
 def test_attempt_counts_raw_and_dedupe_and_candidates_keep_raw_responses(tmp_path, one_topic):

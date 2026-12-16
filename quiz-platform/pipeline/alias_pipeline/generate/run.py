@@ -121,14 +121,14 @@ def _pick(passing: list[dict]) -> list[dict]:
 
 
 def screen_topic(deps: GenDeps, llm: LLMClient, http: Http, topic: Topic, topic_dir: Path, counts: dict,
-                 gate: bool = True, avoid: set[str] = frozenset()) -> tuple[list[dict], tuple[str, str] | None]:
+                 gate: bool = True) -> tuple[list[dict], tuple[str, str] | None]:
     """곡 목록 → 근거 1차 → 영상 찾기 → 근거 2차. (통과한 곡들, 실패(단계, 이유) 또는 None).
     gate=True 면 후보·근거·영상 통과가 QUIZ_SONGS 미만일 때 거기서 멈춘다(실행용). gate=False 면 끝까지 센다(측정용).
-    avoid: 후보에서 뺄 곡 키(기존 퀴즈의 곡). counts 에 raw(LLM 이 준 항목 수)·after_dedupe·proposed(가수 상한 뒤)를 나눠 적는다.
+    기존 퀴즈의 곡은 후보에서 빼지 않는다(재사용은 overlaps 의 50% 규칙만 따른다). counts 에 raw(LLM 이 준 항목 수)·after_dedupe·proposed(가수 상한 뒤)를 나눠 적는다.
     LLMUnavailable·StepFailed 는 위로 올린다."""
     stats: dict = {}
     try:
-        cands = propose_songs(llm, topic, set(avoid), n=PROPOSE_N, stats=stats)
+        cands = propose_songs(llm, topic, set(), n=PROPOSE_N, stats=stats)
     except LLMFormatError as e:
         return [], ("songlist", f"LLM 형식 오류: {e}"[:200])
     counts["raw"], counts["after_dedupe"], counts["proposed"] = stats["raw"], stats["after_dedupe"], len(cands)
@@ -180,8 +180,7 @@ def _try_topic(deps: GenDeps, llm: LLMClient, http: Http, topic: Topic, index, t
     def fail(stage: str, why: str) -> None:
         attempt["stage_failed"], attempt["why"] = stage, why
 
-    avoid = set().union(*index.quiz_songs.values()) if index.quiz_songs else set()
-    passing, failed = screen_topic(deps, llm, http, topic, topic_dir, attempt["counts"], avoid=avoid)
+    passing, failed = screen_topic(deps, llm, http, topic, topic_dir, attempt["counts"])
     if failed:
         fail(*failed)
         return None
