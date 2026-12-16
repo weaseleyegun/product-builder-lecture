@@ -24,6 +24,7 @@ export function makeFake({ rows = {}, rpc = {}, user, insertReturns = {}, insert
             select(c) { ops.push(['select', c]); selects.push({ table, columns: c }); log.push(`${table}.select`); return q; },
             eq(c, v) { ops.push(['eq', c, v]); log.push(`${table}.eq:${c}=${v}`); return q; },
             neq(c, v) { ops.push(['neq', c, v]); log.push(`${table}.neq:${c}=${v}`); return q; },
+            gte(c, v) { ops.push(['gte', c, v]); log.push(`${table}.gte:${c}`); return q; },
             not(c, op, v) { ops.push(['not', c, op, v]); log.push(`${table}.not:${c}`); return q; },
             in(c, vals) { ops.push(['in', c, vals]); log.push(`${table}.in:${c}`); return q; },
             order(c) { log.push(`${table}.order:${c}`); return q; },
@@ -46,6 +47,7 @@ export function makeFake({ rows = {}, rpc = {}, user, insertReturns = {}, insert
                 if (op === 'not' && v === 'is') data = data.filter((r) => r[c] !== w && r[c] !== undefined);
                 if (op === 'in') data = data.filter((r) => v.includes(r[c]));
                 if (op === 'eq') data = data.filter((r) => r[c] === v);
+                if (op === 'gte') data = data.filter((r) => r[c] >= v);
                 if (op === 'neq') data = data.filter((r) => r[c] !== v);
             }
             const rg = ops.find((o) => o[0] === 'range');

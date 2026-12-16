@@ -107,3 +107,29 @@ test('admin quiz update never overwrites the stored thumbnail with its own thumb
     assert.strictEqual(f.updates.length, 1);
     assert.deepStrictEqual(Object.keys(f.updates[0].payload).sort(), ['description', 'title']);
 });
+
+// ── ref (출처) ────────────────────────────────────────
+test('play-start passes a valid ref as p_ref', async () => {
+    let got;
+    const f = makeFake({ rpc: { register_play: (a) => { got = a; return true; } } });
+    await handlePlayStart(req('POST', { type: 'quiz', id: ID, session: 'abcdefgh12345678', ref: 'yt_a' }), f.client);
+    assert.deepStrictEqual(got, { p_type: 'quiz', p_id: ID, p_session: 'abcdefgh12345678', p_ref: 'yt_a' });
+});
+
+test('play-start drops an invalid ref and still counts', async () => {
+    for (const ref of ['Bad Ref!', 'x'.repeat(200), ['yt_a'], 'a', 5, null]) {
+        let got;
+        const f = makeFake({ rpc: { register_play: (a) => { got = a; return true; } } });
+        const res = await handlePlayStart(req('POST', { type: 'quiz', id: ID, session: 'abcdefgh12345678', ref }), f.client);
+        assert.strictEqual(res.status, 200, JSON.stringify(ref));
+        assert.strictEqual((await res.json()).counted, true);
+        assert(!('p_ref' in got), JSON.stringify(ref));
+    }
+});
+
+test('play-start without ref calls rpc with three args', async () => {
+    let got;
+    const f = makeFake({ rpc: { register_play: (a) => { got = a; return true; } } });
+    await handlePlayStart(req('POST', { type: 'quiz', id: ID, session: 'abcdefgh12345678' }), f.client);
+    assert.deepStrictEqual(Object.keys(got).sort(), ['p_id', 'p_session', 'p_type']);
+});

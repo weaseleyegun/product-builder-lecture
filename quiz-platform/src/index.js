@@ -10,6 +10,7 @@ import { handleSitemap } from './helpers/sitemap.js';
 import { handlePlayStart } from './routes/play.js';
 import { handleThumbnail } from './routes/thumb.js';
 import { handleDrafts } from './routes/drafts.js';
+import { handleAdminRefStats } from './routes/admin_stats.js';
 import { handleAdminContent } from './routes/admin_content.js';
 import { handleAliases } from './routes/aliases.js';
 import { handleDailyPick } from './routes/daily.js';
@@ -95,6 +96,9 @@ export default {
         }
         if (path === '/api/admin/drafts' || path.startsWith('/api/admin/drafts/')) {
             return handleDrafts(request, url, supabase, env);
+        }
+        if (path === '/api/admin/stats/ref' && method === 'GET') {
+            return handleAdminRefStats(request, supabase, env);
         }
         if (path.startsWith('/api/admin/content/')) {
             return handleAdminContent(request, supabase, env, path);
