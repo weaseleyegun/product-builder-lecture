@@ -77,7 +77,7 @@ test('submit publishes right after creation when asked', async () => {
 });
 
 test('status maps 404 to found:false and unpublish maps 200 to ok', async () => {
-    const f = async (url) => url.includes('missing') ? { status: 404, json: async () => ({}) } : { status: 200, json: async () => ({ status: 'published', hidden_reason: null, questions: [{ id: 1 }] }) };
+    const f = async (url) => url.includes('missing') ? { status: 404, json: async () => ({ error: 'Quiz not found' }) } : { status: 200, json: async () => ({ status: 'published', hidden_reason: null, questions: [{ id: 1 }] }) };
     const out = await statusCmd(['a', 'missing'], { token: 't', fetchImpl: f, api: 'http://x' });
     assert.equal(out[0].found, true);
     assert.equal(out[0].questions.length, 1);
@@ -95,4 +95,35 @@ test('secrets never appear in output json', async () => {
     ];
     assert.ok(!JSON.stringify(outs).includes('secret'));
     assert.ok(!JSON.stringify(outs).toLowerCase().includes('bearer'));
+});
+
+test('status throws on a 404 that is not the admin route quiz-not-found body', async () => {
+    // 배포 안 된 라우트(catch-all), 경로 오류, 본문 없는 404 는 퀴즈가 없다는 뜻이 아니다 → 실행이 실패해야 한다
+    for (const body of [{ error: 'Not Found: /api/admin/content/quiz/a' }, { error: 'Not Found' }, {}, null]) {
+        const f = async () => ({ status: 404, json: async () => { if (body === null) throw new Error('not json'); return body; } });
+        await assert.rejects(statusCmd(['a'], { token: 't', fetchImpl: f, api: 'http://x' }), /HTTP 404/);
+    }
+});
+
+// 계약: 실제 buildSongDraft + validateQuizDraft 로 30곡을 조립한다(설명을 받은 경우·안 받은 경우).
+const REAL = [
+    ['EXO', ['으르렁', 'Love Shot', 'Monster', 'Call Me Baby', 'Ko Ko Bop']],
+    ['Red Velvet', ['빨간 맛', 'Psycho', 'Bad Boy', 'Feel My Rhythm', 'Russian Roulette']],
+    ['aespa', ['Next Level', 'Savage', 'Spicy', 'Supernova', 'Black Mamba']],
+    ['NCT 127', ['영웅', 'Sticker', '질주', 'Cherry Bomb', 'Kick It']],
+    ['SHINee', ['누난 너무 예뻐', 'Ring Ding Dong', '셜록', 'View', 'Lucifer']],
+    ['소녀시대', ['Gee', '소원을 말해봐', 'I Got a Boy', 'Lion Heart', '다시 만난 세계']],
+].flatMap(([a, ts]) => ts.map((t) => `${a} - ${t}`)).map((answer, i) => ({ answer, id: `vid${String(i).padStart(8, '0')}`, dur: 215 }));
+
+test('assemble of 30 real songs is valid with an LLM description and without one', () => {
+    const llm = 'SM 소속 아티스트의 노래를 짧게 듣고 제목을 맞혀 보는 퀴즈예요. '.repeat(9).trim();
+    for (const description of [llm, undefined]) {
+        const input = { title: 'SM 아티스트 노래 맞히기', blurb: 'SM 소속 아티스트의 노래를 맞혀 보세요.', songs: REAL };
+        if (description) input.description = description;
+        const r = assembleCmd(input);
+        assert.deepEqual(r.errors, []);
+        assert.equal(r.valid, true);
+        assert.equal(r.draft.questions.length, 30);
+        if (description) assert.equal(r.draft.description, llm);
+    }
 });

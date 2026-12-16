@@ -65,3 +65,31 @@ def test_no_webhook_or_token_literals():
 
 def test_alias_discord_node_continues_on_error_so_generation_still_starts():
     assert names["디스코드 알림"].get("onError") == "continueRegularOutput"
+
+
+def _result_items(summary: dict) -> list:
+    """'생성 결과 판단' 코드를 실제 node 로 돌려 나오는 항목 목록을 돌려준다($input·$runIndex·$() 는 흉내)."""
+    import shutil
+    import subprocess
+    import pytest
+    if shutil.which("node") is None:
+        pytest.skip("node 가 없다")
+    js = names["생성 결과 판단"]["parameters"]["jsCode"]
+    prog = ("const $input = { first: () => ({ json: { statusCode: 200, body: " + json.dumps(summary) + " } }) };\n"
+            "const $runIndex = 0;\nconst $ = () => ({ first: () => ({ json: { run_id: 'gen-1' } }) });\n"
+            "const out = (function () {\n" + js + "\n})();\nprocess.stdout.write(JSON.stringify(out));")
+    p = subprocess.run(["node", "-e", prog], capture_output=True, text=True, encoding="utf-8", timeout=30)
+    assert p.returncode == 0, p.stderr
+    return json.loads(p.stdout)
+
+
+def test_already_today_skip_is_silent_but_other_endings_still_notify():
+    base = {"run_id": "gen-1", "unpublished": [], "unpublish_failed": [], "switch_disabled": None}
+    assert _result_items({**base, "status": "skipped", "reason": "already_today"}) == []
+    for s in ({**base, "status": "skipped", "reason": "pending_backlog"},
+              {**base, "status": "failed", "reason": "topics_failed"},
+              {**base, "status": "skipped", "reason": "already_today", "unpublished": ["A"]},
+              {**base, "status": "skipped", "reason": "already_today", "unpublish_failed": ["A"]},
+              {**base, "status": "skipped", "reason": "already_today", "switch_disabled": "x"}):
+        items = _result_items(s)
+        assert len(items) == 1 and items[0]["json"]["route"] == "done" and items[0]["json"]["message"], s

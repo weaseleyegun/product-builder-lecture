@@ -5,6 +5,9 @@ from ..models import CallMetrics
 from .base import LLMFormatError, LLMUnavailable, parse_json_object
 
 
+DEFAULT_NUM_PREDICT = 2048   # 같은 말을 끝없이 반복하는 답을 끊는다
+
+
 class OllamaClient:
     """로컬 Ollama(`/api/chat`). temperature 0, 구조화 출력(`format`), 비스트리밍."""
 
@@ -30,12 +33,13 @@ class OllamaClient:
         except ValueError as e:
             raise LLMUnavailable("ollama returned a non-JSON HTTP body") from e
 
-    def chat_json(self, system: str, user: str, schema: dict | None = None) -> tuple[dict, CallMetrics]:
+    def chat_json(self, system: str, user: str, schema: dict | None = None,
+                  max_tokens: int | None = None) -> tuple[dict, CallMetrics]:
         body: dict = {
             "model": self.model,
             "stream": False,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            "options": {"temperature": 0, "num_predict": 2048},   # 같은 말을 끝없이 반복하는 답을 끊는다
+            "options": {"temperature": 0, "num_predict": max_tokens or DEFAULT_NUM_PREDICT},
             "format": schema if schema is not None else "json",
         }
         if self.model.startswith("qwen3"):

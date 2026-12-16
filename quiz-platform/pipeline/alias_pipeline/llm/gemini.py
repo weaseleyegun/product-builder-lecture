@@ -19,13 +19,16 @@ class GeminiClient:
         self._key = api_key
         self._http = httpx.Client(base_url=BASE_URL, timeout=timeout, transport=transport)
 
-    def chat_json(self, system: str, user: str, schema: dict | None = None) -> tuple[dict, CallMetrics]:
+    def chat_json(self, system: str, user: str, schema: dict | None = None,
+                  max_tokens: int | None = None) -> tuple[dict, CallMetrics]:
         # Gemini 의 responseSchema 는 OpenAPI 부분집합이라 pydantic 스키마($defs 등)를 그대로 못 쓴다 → JSON MIME 만 요구하고 호출 쪽이 검증한다.
         body = {
             "systemInstruction": {"parts": [{"text": system}]},
             "contents": [{"role": "user", "parts": [{"text": user}]}],
             "generationConfig": {"temperature": 0, "responseMimeType": "application/json"},
         }
+        if max_tokens:
+            body["generationConfig"]["maxOutputTokens"] = max_tokens
         latency = 0.0
         prompt_tokens = completion_tokens = 0
         for attempt in range(2):

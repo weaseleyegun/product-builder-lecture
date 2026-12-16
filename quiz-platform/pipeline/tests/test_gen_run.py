@@ -18,7 +18,7 @@ from alias_pipeline.models import CallMetrics
 
 NOW = datetime(2026, 12, 16, 5, 0, 0)
 M = CallMetrics(model="fake", latency_s=0.0)
-GOOD_DESC = "SM 소속 가수들의 노래를 짧게 듣고 제목을 맞혀 보는 퀴즈예요. " * 6
+GOOD_DESC = "SM 소속 가수들의 노래를 짧게 듣고 제목을 맞혀 보는 퀴즈예요. " * 9   # 300자 이상(Worker 설명 하한)
 
 
 def sm_topic():
@@ -50,7 +50,7 @@ class FakeLLM:
         self.song_list, self.desc, self.down = song_list, desc, down
         self.calls = 0
 
-    def chat_json(self, system, user, schema=None):
+    def chat_json(self, system, user, schema=None, max_tokens=None):
         self.calls += 1
         if self.down:
             raise LLMUnavailable("ollama unreachable: ConnectError")
@@ -66,8 +66,10 @@ def q(i, vid=None):
 
 class FakeDeps:
     def __init__(self, tmp: Path, llm: FakeLLM, *, channel=lambda a, t: "SMTOWN", ok=lambda a, t: True,
-                 submit=None, statuses=None, valid=True, now=NOW, unpublish_ok=True):
+                 submit=None, statuses=None, valid=True, now=NOW, unpublish_ok=True, targets=None, drop=()):
         self.tmp, self._llm, self.channel, self.ok = tmp, llm, channel, ok
+        self.targets = targets or {"songs": [], "videos": []}
+        self.drop = set(drop)   # assemble 이 빼는 곡 제목(buildSongDraft 의 제외어·정답 중복 흉내)
         # submit: 결과 하나(매번 같음) 또는 목록(호출마다 차례로)
         self.submit = submit or {"status": "created", "id": "quiz-new", "http": 201}
         self.unpublish_ok = unpublish_ok
@@ -90,7 +92,7 @@ class FakeDeps:
 
     def targets_path(self):
         p = self.tmp / "targets.json"
-        p.write_text(json.dumps({"songs": [], "videos": []}), encoding="utf-8")
+        p.write_text(json.dumps(self.targets), encoding="utf-8")
         return p
 
     def cmds(self, name):
@@ -103,11 +105,12 @@ class FakeDeps:
             return [{"artist": s["artist"], "title": s["title"], "ok": self.ok(s["artist"], s["title"]), "why": "",
                      "video_id": f"v-{s['title']}", "dur": 200, "channel": self.channel(s["artist"], s["title"]),
                      "video_title": f"{s['artist']} - {s['title']}", "released": None} for s in payload]
-        if cmd == "assemble":
-            self.last_draft = {"title": payload["title"], "description": payload["description"],
+        if cmd == "assemble":   # buildSongDraft 처럼: 뺄 곡을 빼고 앞에서 30곡까지
+            kept = [s for s in payload["songs"] if s["answer"].split(" - ", 1)[1] not in self.drop][:30]
+            self.last_draft = {"title": payload["title"], "description": payload.get("description", "기본 설명 " * 40),
                                "questions": [{"answer": s["answer"], "videoId": s["id"], "startTime": 56, "endTime": 66,
                                               "options": [{"id": "A", "text": s["answer"], "isCorrect": True}]}
-                                             for s in payload["songs"]]}
+                                             for s in kept]}
             return {"draft": self.last_draft, "valid": self.valid, "errors": [] if self.valid else ["bad"]}
         if cmd == "submit":
             out = dict(self.submit.pop(0) if isinstance(self.submit, list) else self.submit)
@@ -270,7 +273,9 @@ def test_second_evidence_pass_uses_resolve_row_and_prefers_confirmed(tmp_path, o
     assert len(d.cmds("resolve")[0]) == 36   # 1차(채널 없음)에서는 모순이 아니다
     c = s.attempts[0]["counts"]
     assert (c["proposed"], c["evidence_ok"], c["contradicted"], c["video_ok"]) == (36, 36, 3, 36)
-    answers = [x["answer"] for x in d.cmds("assemble")[0]["songs"]]
+    sent = [x["answer"] for x in d.cmds("assemble")[0]["songs"]]
+    assert len(sent) == 33 and sent[30:] == [f"가수{i:02d} - Song{i:02d}" for i in range(3, 6)]   # 근거 없음 3곡은 예비로 뒤에
+    answers = [q["answer"] for q in d.last_draft["questions"]]
     assert len(answers) == 30
     assert not any(f"Song{i:02d}" in a for a in answers for i in range(6))  # 모순 3곡은 없고, 근거 없음 3곡은 확인 곡에 밀렸다
     assert answers == sorted(answers)    # LLM 원래 순서 유지
@@ -503,3 +508,78 @@ def test_main_run_command_passes_force(monkeypatch, tmp_path):
     assert gen_main.main(["run", "--force"]) == 0
     assert got["force"] is True and got["run_id"].startswith("gen-") and got["runs_dir"] == tmp_path
     assert gen_main.main(["run"]) == 0 and got["force"] is False
+
+
+# ---- 최종 리뷰 수정 ----
+
+def test_rejected_llm_description_is_not_sent_so_assemble_writes_its_own(tmp_path, one_topic):
+    one_topic(sm_topic())
+    d = FakeDeps(tmp_path, FakeLLM(songs(30), desc="1위 최고!"))
+    run(d, tmp_path)
+    assert "description" not in d.cmds("assemble")[0]
+    tmp2 = tmp_path / "b"
+    tmp2.mkdir()
+    d = FakeDeps(tmp2, FakeLLM(songs(30)))
+    run(d, tmp2)
+    assert d.cmds("assemble")[0]["description"] == GOOD_DESC.strip()
+
+
+def test_pick_caps_each_artist_at_a_third_of_the_quiz(tmp_path, one_topic):
+    one_topic(sm_topic())
+    iu = [{"artist": "아이유", "title": f"IU{i:02d}"} for i in range(15)]
+    d = FakeDeps(tmp_path, FakeLLM(iu + songs(20)))
+    s = run(d, tmp_path)
+    assert s.status == "succeeded" and s.songs == 30
+    answers = [q["answer"] for q in d.last_draft["questions"]]
+    assert sum(a.startswith("아이유 - ") for a in answers) == gen_run.QUIZ_SONGS // 3 == 10
+    assert [a for a in answers if a.startswith("아이유")] == [f"아이유 - IU{i:02d}" for i in range(10)]
+
+
+def test_pick_order_confirmed_first_cap_then_llm_order_and_spares_after():
+    P = lambda a, t, v: {"artist": a, "title": t, "verdict": v}
+    passing = ([P("A", f"a{i}", "confirmed") for i in range(12)] + [P("B", "n0", "none")]
+               + [P(f"X{i}", "x", "confirmed") for i in range(20)] + [P("C", "c", "confirmed")])
+    out = gen_run._pick(passing)
+    head = out[:30]
+    assert sum(p["artist"] == "A" for p in out) == 10                 # 목록 전체가 가수당 10곡 이하
+    assert [p["title"] for p in head if p["artist"] == "A"] == [f"a{i}" for i in range(10)]
+    assert all(p["verdict"] == "confirmed" for p in head)            # 확인됨이 먼저 뽑힌다
+    assert head == sorted(head, key=passing.index)                   # 뽑힌 30곡은 LLM 순서
+    assert [p["title"] for p in out[30:]] == ["c", "n0"]             # 예비 곡은 뒤에(확인됨 먼저)
+
+
+def test_spares_fill_in_when_assemble_drops_songs(tmp_path, one_topic):
+    one_topic(sm_topic())
+    d = FakeDeps(tmp_path, FakeLLM(songs(35)), drop={"Song02", "Song05"})
+    s = run(d, tmp_path)
+    assert s.status == "succeeded" and s.songs == 30
+    assert len(d.cmds("assemble")[0]["songs"]) == 35                 # 통과한 곡을 모두 보낸다
+    answers = [q["answer"] for q in d.last_draft["questions"]]
+    assert "가수30 - Song30" in answers and "가수31 - Song31" in answers
+    keys = set(state_of(tmp_path).entries[0].song_keys)
+    assert len(keys) == 30 and not any("song02" in k or "song05" in k for k in keys) and any("song31" in k for k in keys)
+    verdict = json.loads((tmp_path / "runs" / "gen-20261216-050000" / "verdict.json").read_text(encoding="utf-8"))
+    assert [f"{x['artist']} - {x['title']}" for x in verdict["songs"]] == answers
+
+
+def test_existing_quiz_songs_are_avoided(tmp_path, one_topic):
+    from alias_pipeline.text import norm
+    one_topic(sm_topic())
+    old = [{"key": norm(f"가수{i:02d}") + "|" + norm(f"Song{i:02d}"), "artist": f"가수{i:02d}", "title": f"Song{i:02d}",
+            "questions": [{"quiz_id": "old-1"}]} for i in range(3)]
+    d = FakeDeps(tmp_path, FakeLLM(songs(36)), targets={"songs": old, "videos": []})
+    s = run(d, tmp_path)
+    sent = {x["title"] for x in d.cmds("resolve")[0]}
+    assert sent.isdisjoint({"Song00", "Song01", "Song02"}) and len(sent) == 33
+    assert s.status == "succeeded"
+
+
+def test_attempt_counts_raw_and_dedupe_and_candidates_keep_raw_responses(tmp_path, one_topic):
+    one_topic(sm_topic())
+    dup = songs(35) + [{"artist": "가수00", "title": "song00"}]
+    s = run(FakeDeps(tmp_path, FakeLLM(dup)), tmp_path)
+    c = s.attempts[0]["counts"]
+    assert (c["raw"], c["after_dedupe"], c["proposed"]) == (72, 35, 35)   # 같은 답을 두 번 받음(두 번째 묶음은 새 곡 0)
+    art = json.loads((tmp_path / "runs" / "gen-20261216-050000" / "candidates-1.json").read_text(encoding="utf-8"))
+    assert len(art["responses"]) == 2 and art["responses"][0] == {"songs": dup}
+    assert len(art["candidates"]) == 35

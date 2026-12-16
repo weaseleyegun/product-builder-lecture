@@ -105,24 +105,36 @@ def _key(artist: str, title: str) -> str:
 
 
 def _pick(passing: list[dict]) -> list[dict]:
-    """30곡을 넘으면 '확인됨'을 먼저 고르고, 고른 곡은 LLM 이 준 원래 순서로 둔다."""
-    if len(passing) <= QUIZ_SONGS:
-        return passing
-    ranked = sorted(range(len(passing)), key=lambda i: (passing[i]["verdict"] != "confirmed", i))[:QUIZ_SONGS]
-    return [passing[i] for i in sorted(ranked)]
+    """assemble 에 보낼 곡 순서. '확인됨'을 먼저, 그다음 LLM 순서로 고르되 가수(norm)마다 QUIZ_SONGS // 3 곡까지만 둔다
+    (이 상한은 예비 곡까지 목록 전체에 걸리므로 최종 초안에서도 지켜진다). 앞 QUIZ_SONGS 곡은 LLM 원래 순서로 두고,
+    나머지는 고른 순서대로 뒤에 붙인다 — buildSongDraft 가 제외어·정답 중복으로 곡을 빼면 예비 곡이 채운다."""
+    limit = QUIZ_SONGS // 3
+    per: dict[str, int] = {}
+    ranked = []
+    for i in sorted(range(len(passing)), key=lambda i: (passing[i]["verdict"] != "confirmed", i)):
+        a = norm(passing[i]["artist"])
+        if per.get(a, 0) >= limit:
+            continue
+        per[a] = per.get(a, 0) + 1
+        ranked.append(i)
+    return [passing[i] for i in sorted(ranked[:QUIZ_SONGS]) + ranked[QUIZ_SONGS:]]
 
 
 def screen_topic(deps: GenDeps, llm: LLMClient, http: Http, topic: Topic, topic_dir: Path, counts: dict,
-                 gate: bool = True) -> tuple[list[dict], tuple[str, str] | None]:
+                 gate: bool = True, avoid: set[str] = frozenset()) -> tuple[list[dict], tuple[str, str] | None]:
     """곡 목록 → 근거 1차 → 영상 찾기 → 근거 2차. (통과한 곡들, 실패(단계, 이유) 또는 None).
     gate=True 면 후보·근거·영상 통과가 QUIZ_SONGS 미만일 때 거기서 멈춘다(실행용). gate=False 면 끝까지 센다(측정용).
+    avoid: 후보에서 뺄 곡 키(기존 퀴즈의 곡). counts 에 raw(LLM 이 준 항목 수)·after_dedupe·proposed(가수 상한 뒤)를 나눠 적는다.
     LLMUnavailable·StepFailed 는 위로 올린다."""
+    stats: dict = {}
     try:
-        cands = propose_songs(llm, topic, set(), n=PROPOSE_N)
+        cands = propose_songs(llm, topic, set(avoid), n=PROPOSE_N, stats=stats)
     except LLMFormatError as e:
         return [], ("songlist", f"LLM 형식 오류: {e}"[:200])
-    counts["proposed"] = len(cands)
-    _dump(topic_dir.parent / f"candidates-{topic_dir.name}.json", [c.model_dump() for c in cands])
+    counts["raw"], counts["after_dedupe"], counts["proposed"] = stats["raw"], stats["after_dedupe"], len(cands)
+    _dump(topic_dir.parent / f"candidates-{topic_dir.name}.json",
+          {"raw": stats["raw"], "after_dedupe": stats["after_dedupe"], "format_error": stats["format_error"],
+           "responses": stats["responses"], "candidates": [c.model_dump() for c in cands]})
     if gate and len(cands) < QUIZ_SONGS:
         return [], ("songlist", f"후보 {len(cands)}곡 < {QUIZ_SONGS}")
 
@@ -168,24 +180,32 @@ def _try_topic(deps: GenDeps, llm: LLMClient, http: Http, topic: Topic, index, t
     def fail(stage: str, why: str) -> None:
         attempt["stage_failed"], attempt["why"] = stage, why
 
-    passing, failed = screen_topic(deps, llm, http, topic, topic_dir, attempt["counts"])
+    avoid = set().union(*index.quiz_songs.values()) if index.quiz_songs else set()
+    passing, failed = screen_topic(deps, llm, http, topic, topic_dir, attempt["counts"], avoid=avoid)
     if failed:
         fail(*failed)
         return None
 
-    chosen = _pick(passing)
+    ordered = _pick(passing)
+    if len(ordered) < QUIZ_SONGS:
+        fail("pick", f"가수당 {QUIZ_SONGS // 3}곡 상한 뒤 {len(ordered)}곡 < {QUIZ_SONGS}")
+        return None
+    head = ordered[:QUIZ_SONGS]
+    description, desc_ok = write_description_ex(llm, topic, [p["title"] for p in head], [p["artist"] for p in head])
+    payload: dict = {"title": topic.title, "blurb": topic.blurb,
+                     "songs": [{"answer": f"{p['artist']} - {p['title']}", "id": p["video_id"], "dur": p["dur"]} for p in ordered]}
+    if desc_ok:   # 걸린 설명은 보내지 않는다: buildSongDraft 가 쓰는 300자 이상 문구가 Worker 검사를 통과한다
+        payload["description"] = description
+    assembled = deps.node("assemble", payload, topic_dir)
+    if not assembled.get("valid"):
+        fail("assemble", "; ".join(map(str, assembled.get("errors") or []))[:200] or "조립 검사 실패")
+        return None
+    # buildSongDraft 가 뺀 곡 대신 예비 곡이 들어갔을 수 있으니, 초안에 실제로 들어간 곡으로 판정·기록한다(영상 ID 는 곡마다 다르다).
+    by_vid = {p["video_id"]: p for p in ordered}
+    chosen = [by_vid[q["videoId"]] for q in assembled["draft"].get("questions") or [] if q.get("videoId") in by_vid]
     keys = {_key(p["artist"], p["title"]) for p in chosen}
     if overlaps(index, keys):
         fail("overlap", "기존 퀴즈와 곡이 50% 넘게 겹침")
-        return None
-
-    titles, artists = [p["title"] for p in chosen], [p["artist"] for p in chosen]
-    description, desc_ok = write_description_ex(llm, topic, titles, artists)
-    assembled = deps.node("assemble", {"title": topic.title, "blurb": topic.blurb, "description": description,
-                                       "songs": [{"answer": f"{p['artist']} - {p['title']}", "id": p["video_id"], "dur": p["dur"]}
-                                                 for p in chosen]}, topic_dir)
-    if not assembled.get("valid"):
-        fail("assemble", "; ".join(map(str, assembled.get("errors") or []))[:200] or "조립 검사 실패")
         return None
     return {"chosen": chosen, "keys": keys, "desc_ok": desc_ok, "overlap": False, "draft": assembled["draft"]}
 
@@ -281,7 +301,8 @@ def run_generate(deps: GenDeps, *, runs_dir: Path, run_id: str, kind: str = "son
         for i, t in enumerate(topics[:MAX_TOPICS], 1):
             step(f"topic{i}")
             attempt = {"title": t.title, "stage_failed": None, "why": None,
-                       "counts": {"proposed": 0, "evidence_ok": 0, "contradicted": 0, "none": 0, "video_ok": 0}}
+                       "counts": {"raw": 0, "after_dedupe": 0, "proposed": 0, "evidence_ok": 0, "contradicted": 0,
+                                  "none": 0, "video_ok": 0}}
             s.attempts.append(attempt)
             built = _try_topic(deps, llm, http, t, index, run_dir / str(i), attempt)
             if built is None:

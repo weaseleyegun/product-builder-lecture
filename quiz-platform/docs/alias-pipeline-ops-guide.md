@@ -307,7 +307,7 @@ node scripts/alias_apply.mjs --rollback-sql <batch_id>      # batch_id = 실행 
 
 기계 판정이 ok 여도 **처음에는 전부 초안**이다. 관리자 화면에서 사람이 확인하고 공개한다. 그대로 공개하면 `as_is`, 고쳐서 공개하면 `edited`, 숨기면 `rejected`.
 
-디스코드 알림: 성공이면 제목·곡 수·기계 판정과 이유·연속 통과 수(N/20)·자동 공개 여부, 건너뜀·실패면 사유. 아래 줄이 있으면 사람이 봐야 한다.
+디스코드 알림: 성공이면 제목·곡 수·기계 판정과 이유·연속 통과 수(N/20)·자동 공개 여부, 건너뜀·실패면 사유. 단 `already_today`(오늘 이미 만듦)로 쉰 것은 n8n 재시작 때마다 오므로 알리지 않는다(아래 경고 줄이나 비공개로 내린 퀴즈가 함께 있으면 알린다). 아래 줄이 있으면 사람이 봐야 한다.
 
 - `⚠️ 내려야 하는데 못 내린 퀴즈가 있어요: …` (`unpublish_failed`)
 - `⚠️ 자동 공개를 껐어요: …` (`switch_disabled`)
@@ -320,6 +320,7 @@ node scripts/alias_apply.mjs --rollback-sql <batch_id>      # batch_id = 실행 
 python -m alias_pipeline.generate status              # 연속 통과 N/20, 대기 수, 자동 공개 ON/OFF
 python -m alias_pipeline.generate run [--force]       # 서비스를 거치지 않고 지금 한 번 생성(서비스·별칭 실행이 돌고 있지 않을 때만)
 python -m alias_pipeline.generate measure             # 초안을 올리지 않고 주제별 통과 곡 수만 표로 측정(gen-measure-날짜.md)
+                                                      # 열: raw(LLM 이 준 항목, 거르기 전) → after_dedupe(빈 이름·중복·기존 퀴즈 곡 뺀 뒤) → proposed(가수 상한 뒤) → …
 python -m alias_pipeline.generate enable song_quiz    # 자동 공개 켜기
 ```
 
@@ -341,8 +342,8 @@ python -m alias_pipeline.generate enable song_quiz    # 자동 공개 켜기
 | `queue_full` 관리자 초안 대기열이 가득 | 관리자 API 가 429 로 초안 등록을 거절 | 관리자 화면에서 쌓인 초안을 공개하거나 숨겨 비운다. 그날은 쉬고 다음 날 다시 한다. 급하면 비운 뒤 `generate run` |
 | `pending_backlog` 검토 대기 5개 | 초안이 5개 이상 처리 안 됨 | 관리자 화면에서 초안을 처리(공개·숨김)한다. 5개 아래로 줄면 다음 실행부터 다시 만든다. `generate status` 의 `대기` 수로 확인 |
 | `llm_unavailable` / Ollama 연결 못 함 | Ollama 꺼짐 | Ollama 앱 실행(`ollama list`). 서비스는 시작 전 최대 5분 기다린다. 실패해도 상태는 안 바뀌어 다음 실행이 다시 한다. 4장의 Ollama 항목과 같다 |
-| `topics_failed` | 주제 3개가 모두 곡 수·근거·영상에서 탈락 | 알림 오류와 `report.md` 의 단계별 탈락(songlist·evidence·video·overlap·assemble·submit)을 본다. 며칠 이어지면 `generate measure` 로 어느 단계가 막는지 본다 |
-| `already_today` | 오늘 이미 성공 | 정상. 또 만들고 싶으면 `generate run --force` 또는 n8n 수동 실행(수동 실행은 별칭만 강제하므로 생성은 `generate run --force`) |
+| `topics_failed` | 주제 3개가 모두 곡 수·근거·영상에서 탈락 | 알림 오류와 `report.md` 의 단계별 탈락(songlist·evidence·video·pick·overlap·assemble·submit. `pick` 은 가수당 10곡 상한을 지키면 30곡이 안 되는 경우)을 본다. 며칠 이어지면 `generate measure` 로 어느 단계가 막는지 본다 |
+| `already_today` | 오늘 이미 성공 | 정상(디스코드 알림 없음). 또 만들고 싶으면 `generate run --force` 또는 n8n 수동 실행(수동 실행은 별칭만 강제하므로 생성은 `generate run --force`) |
 | 409 | 별칭 실행이나 다른 생성이 돌고 있음 | 정상. 조용히 끝난다 |
 | 서비스가 생성 도중 죽음 | PC 종료·강제 종료 | 생성은 진행 기록을 남기지 않아 그 실행은 기록 없이 사라진다. 다음 실행이 다시 시도한다 |
 

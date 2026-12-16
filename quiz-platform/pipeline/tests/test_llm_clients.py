@@ -132,3 +132,30 @@ def test_ollama_caps_the_answer_length():
 
     OllamaClient("m", transport=httpx.MockTransport(handler)).chat_json("s", "u")
     assert seen[0]["options"]["num_predict"] == 2048
+
+
+def test_ollama_answer_budget_can_be_set_per_call():
+    seen = []
+
+    def handler(req):
+        seen.append(json.loads(req.content))
+        return httpx.Response(200, json={"message": {"content": "{}"}})
+
+    c = OllamaClient("m", transport=httpx.MockTransport(handler))
+    c.chat_json("s", "u", None, max_tokens=1024)
+    c.chat_json("s", "u")
+    assert [b["options"]["num_predict"] for b in seen] == [1024, 2048]
+
+
+def test_gemini_answer_budget_is_sent_only_when_given():
+    seen = []
+
+    def handler(req):
+        seen.append(json.loads(req.content))
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "{}"}]}}]})
+
+    c = GeminiClient("g", api_key="k", transport=httpx.MockTransport(handler))
+    c.chat_json("s", "u", None, max_tokens=1024)
+    c.chat_json("s", "u")
+    assert seen[0]["generationConfig"]["maxOutputTokens"] == 1024
+    assert "maxOutputTokens" not in seen[1]["generationConfig"]

@@ -24,6 +24,8 @@ def test_table_has_one_row_per_topic(tmp_path):
     table = [ln for ln in text.splitlines() if ln.startswith("|")]
     assert len(table) == 2 + 2   # 머리글 + 구분선 + 주제 2개
     assert "SM 아티스트 노래 맞히기" in text and "3세대 아이돌 노래 맞히기" in text
+    assert table[0].split("|")[1:5] == [" title ", " raw ", " after_dedupe ", " proposed "]
+    assert rows[0]["raw"] == 45 and rows[0]["after_dedupe"] == 45
     assert rows[0]["proposed"] == 45 and rows[0]["video_ok"] == 35 and rows[0]["usable"] == 35 and rows[0]["confirmed"] + rows[0]["none"] == 35
     assert "usable ≥ 30: 2/2" in text
 

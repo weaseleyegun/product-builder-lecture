@@ -92,12 +92,15 @@ export async function submitCmd({ draft, publish }, { token, fetchImpl = fetch, 
     return out;
 }
 
+// src/routes/admin_content.js getQuiz 가 퀴즈가 없을 때 내는 본문. 다른 404(배포 안 된 라우트의 catch-all 등)는 오류로 올린다.
+const QUIZ_NOT_FOUND = 'Quiz not found';
+
 export async function statusCmd(ids, { token, fetchImpl = fetch, api = API() }) {
     const out = [];
     for (const id of ids) {
         const res = await fetchImpl(`${api}/api/admin/content/quiz/${encodeURIComponent(id)}`, { headers: authHeaders(token) });
-        if (res.status === 404) { out.push({ id, found: false, status: null, hidden_reason: null, questions: [] }); continue; }
         const b = await json(res);
+        if (res.status === 404 && b && b.error === QUIZ_NOT_FOUND) { out.push({ id, found: false, status: null, hidden_reason: null, questions: [] }); continue; }
         if (res.status !== 200) throw new Error(`status ${id}: HTTP ${res.status}`);
         out.push({ id, found: true, status: b.status, hidden_reason: b.hidden_reason ?? null, questions: b.questions || [] });
     }

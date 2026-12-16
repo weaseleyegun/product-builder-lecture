@@ -31,7 +31,9 @@ class FakeLLM:
 def good_text(extra=""):
     return ("이 퀴즈는 짧은 구간만 듣고 노래 제목을 맞히는 게임이에요. 익숙한 멜로디가 나오면 바로 떠올려 보고, "
             "헷갈리는 곡은 힌트를 곰곰이 되짚어 보세요. 친구들과 함께 풀면서 누가 더 많이 기억하는지 겨뤄 보는 것도 좋아요. "
-            "가볍게 시작해서 끝까지 도전해 보세요. 좋아하는 노래가 나오면 더 반갑고, 처음 듣는 노래도 새롭게 알게 될 거예요. 얼마나 맞힐 수 있을지 궁금하지 않나요?" + extra)
+            "가볍게 시작해서 끝까지 도전해 보세요. 좋아하는 노래가 나오면 더 반갑고, 처음 듣는 노래도 새롭게 알게 될 거예요. 얼마나 맞힐 수 있을지 궁금하지 않나요? "
+            "문제마다 몇 초만 재생되니 집중해서 들어 보세요. 다 풀고 나면 틀린 문제의 정답도 확인할 수 있어요. "
+            "친구에게 결과를 보여 주고 같은 라운드에 도전해 보라고 권해 보는 것도 재미있을 거예요." + extra)
 
 
 def test_unknown_number_is_rejected():
@@ -47,9 +49,19 @@ def test_url_and_length_are_rejected():
     assert check_description(good_text(" www.example.com"), set())
     assert check_description(good_text(" http://a.b"), set())
     assert check_description("짧아요.", set())
-    assert check_description("가" * 601, set())
-    assert check_description("가" * 200, set()) == []
-    assert check_description("가" * 600, set()) == []
+    assert check_description("가" * 299, set())        # Worker 하한(300자) 미만은 assemble 에서 떨어진다
+    assert check_description("가" * 1201, set())
+    assert check_description("가" * 300, set()) == []
+    assert check_description("가" * 1200, set()) == []
+
+
+def test_length_limits_match_the_worker_validator():
+    import re
+    from pathlib import Path
+    from alias_pipeline.generate import describe
+    js = (Path(__file__).resolve().parents[2] / "src" / "quality" / "constants.js").read_text(encoding="utf-8")
+    lo, hi = map(int, re.search(r"description:\s*\[(\d+),\s*(\d+)\]", js).groups())
+    assert (describe.MIN_LEN, describe.MAX_LEN) == (lo, hi) == (300, 1200)
 
 
 def test_topic_value_and_song_count_are_allowed():

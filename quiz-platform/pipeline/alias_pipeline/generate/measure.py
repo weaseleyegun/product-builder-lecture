@@ -8,7 +8,7 @@ from ..llm.base import LLMUnavailable
 from .run import QUIZ_SONGS, GenDeps, screen_topic
 from .templates import Topic, build_templates
 
-COLUMNS = ["title", "proposed", "contradicted", "none", "confirmed", "video_ok", "usable", "error"]
+COLUMNS = ["title", "raw", "after_dedupe", "proposed", "contradicted", "none", "confirmed", "video_ok", "usable", "error"]
 
 
 def default_topics(today: date, n_templates: int = 4, n_values: int = 2) -> list[Topic]:
@@ -22,8 +22,8 @@ def default_topics(today: date, n_templates: int = 4, n_values: int = 2) -> list
 
 
 def _row(deps: GenDeps, llm, http, topic: Topic, topic_dir: Path) -> dict:
-    counts = {"proposed": 0, "evidence_ok": 0, "contradicted": 0, "none": 0, "video_ok": 0}
-    row = {"title": topic.title, "proposed": 0, "contradicted": 0, "none": 0, "confirmed": 0, "video_ok": 0, "usable": 0,
+    counts = {"raw": 0, "after_dedupe": 0, "proposed": 0, "evidence_ok": 0, "contradicted": 0, "none": 0, "video_ok": 0}
+    row = {"title": topic.title, "raw": 0, "after_dedupe": 0, "proposed": 0, "contradicted": 0, "none": 0, "confirmed": 0, "video_ok": 0, "usable": 0,
            "error": ""}
     try:
         passing, failed = screen_topic(deps, llm, http, topic, topic_dir, counts, gate=False)
@@ -36,7 +36,7 @@ def _row(deps: GenDeps, llm, http, topic: Topic, topic_dir: Path) -> dict:
     if failed:
         row["error"] = f"{failed[0]}: {failed[1]}"[:200]
     confirmed = sum(1 for p in passing if p["verdict"] == "confirmed")
-    row.update(proposed=counts["proposed"], contradicted=counts["contradicted"], none=counts["none"],
+    row.update(raw=counts["raw"], after_dedupe=counts["after_dedupe"], proposed=counts["proposed"], contradicted=counts["contradicted"], none=counts["none"],
                confirmed=confirmed, video_ok=counts["video_ok"], usable=len(passing))
     return row
 

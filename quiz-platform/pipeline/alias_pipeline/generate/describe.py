@@ -4,13 +4,14 @@ import re
 from ..llm.base import LLMClient, LLMFormatError, LLMUnavailable
 from .templates import Topic
 
-MIN_LEN, MAX_LEN = 200, 600
+# Worker 검사(src/quality/constants.js LIMITS.description)와 같은 범위. 벗어나면 assemble 이 valid:false 를 낸다.
+MIN_LEN, MAX_LEN = 300, 1200
 SUPERLATIVES = ["1위", "최초", "역대", "밀리언", "수상", "차트", "최고", "최다", "신기록", "대상"]
 _DIGITS = re.compile(r"\d+")
 _URL = re.compile(r"https?:|www\.", re.IGNORECASE)
 
 _SYSTEM = (
-    "너는 노래 맞히기 퀴즈의 소개 문단을 쓰는 작가다. 한국어 해요체로 300자 안팎의 한 문단을 쓴다. "
+    "너는 노래 맞히기 퀴즈의 소개 문단을 쓰는 작가다. 한국어 해요체로 350~600자의 한 문단을 쓴다. "
     "주어진 정보에 없는 사실(순위, 기록, 수상, 연도, 숫자)은 절대 지어내지 않는다. "
     "1위, 최초, 역대, 밀리언, 수상, 차트, 최고, 최다, 신기록, 대상 같은 단정적인 표현과 URL 은 쓰지 않는다. "
     '{"description": "..."} 형식의 JSON 만 답한다.'
@@ -19,7 +20,7 @@ _SCHEMA = {"type": "object", "properties": {"description": {"type": "string"}}, 
 
 
 def check_description(text: str, allowed: set[str]) -> list[str]:
-    """문제 목록(비면 통과). 허용 목록 밖 숫자, 단정어, URL, 길이(200~600자)를 본다."""
+    """문제 목록(비면 통과). 허용 목록 밖 숫자, 단정어, URL, 길이(MIN_LEN~MAX_LEN자)를 본다."""
     text = (text or "").strip()
     problems = []
     if not MIN_LEN <= len(text) <= MAX_LEN:
@@ -42,7 +43,8 @@ def _template(topic: Topic, n: int, artists: list[str]) -> str:
 
 
 def write_description_ex(llm: LLMClient | None, topic: Topic, songs: list[str], artists: list[str]) -> tuple[str, bool]:
-    """(문단, LLM 문단을 썼는가). LLM 이 없거나 실패하거나 검사에 걸리면 틀 문구와 False."""
+    """(문단, LLM 문단을 썼는가). LLM 이 없거나 실패하거나 검사에 걸리면 틀 문구와 False.
+    False 일 때 틀 문구는 기록·로그용이다: run.py 는 assemble 에 설명을 보내지 않아 buildSongDraft 의 300자 이상 문구가 쓰인다."""
     fallback = _template(topic, len(songs), artists), False
     if llm is None:
         return fallback
