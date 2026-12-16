@@ -1,5 +1,6 @@
 """주제 틀·손으로 관리하는 작은 표·기존 퀴즈 색인·주제 고르기. 같은 입력+같은 `today` → 같은 결과(무작위 없음)."""
 import json
+import re
 from datetime import date
 from pathlib import Path
 from typing import Literal
@@ -23,8 +24,22 @@ SEASON_MONTHS = {"비 오는 날": {6, 7}, "여름": {6, 7, 8}, "겨울": {12, 1
 MOOD_VALUES = ["비 오는 날", "여름", "겨울", "드라이브"]
 
 
+_JOINT = re.compile(r"\s+(?:및|&|and|x)\s+", re.IGNORECASE)
+
+
+def agency_of_channel(channel: str | None) -> str | None:
+    """"STARSHIP 및 IVE" 같은 공동 표기에서 앞부분만 떼어 표의 채널 이름과 정규화 비교한다."""
+    if not channel:
+        return None
+    head = norm(_JOINT.split(channel, maxsplit=1)[0])
+    for name, agency in AGENCY_CHANNELS.items():
+        if norm(name) == head:
+            return agency
+    return None
+
+
 def generation_of(year: int) -> str:
-    if year <= 2004:
+    if year <= 2002:
         return "1"
     if year <= 2011:
         return "2"
@@ -92,9 +107,9 @@ def overlaps(index: ExistingIndex, song_keys: set[str]) -> bool:
 
 def _trend_for(template: str, value: str, trending: list[str], artist_index: dict[str, str]) -> str | None:
     """이 주제가 오늘 뜨는 가수와 이어지는가: 세대·연도 주제는 그 가수의 데뷔 정보로, mood 는 검색어 자체로."""
-    names = {display: key for key, display in artist_index.items()}
     for name in trending:
-        year = DEBUT_YEARS.get(names.get(name, norm(name)))
+        keys = [norm(name)] + [k for k, display in artist_index.items() if display == name]
+        year = next((DEBUT_YEARS[k] for k in keys if k in DEBUT_YEARS), None)
         if template == "generation_idols" and year is not None and generation_of(year) == value:
             return name
         if template == "year_hits" and year is not None and str(year) == value:
@@ -108,20 +123,27 @@ def pick_topics(existing: ExistingIndex, trends: list[str], artist_index: dict[s
                 today: date, n: int = 3) -> list[Topic]:
     from .trends import match_trends
     trending = match_trends(trends, artist_index)
-    topics: list[Topic] = []
+    taken = {norm(t) for t in existing.titles}
+    offset = today.toordinal()
+    best: list[Topic] = []
     for tpl in build_templates(today):
-        for v in tpl.values:
+        cands: list[tuple[tuple, Topic]] = []
+        for idx, v in enumerate(tpl.values):
             title = tpl.title_fmt.format(v=v)
-            if title in existing.titles:
+            if norm(title) in taken:
                 continue
             share = 0.0
             trend = _trend_for(tpl.key, v, trending, artist_index)
             if trend is not None:
                 share += 1.0
-            if today.month in SEASON_MONTHS.get(v, set()) and tpl.key == "mood":
+            if tpl.key == "mood" and today.month in SEASON_MONTHS.get(v, set()):
                 share += 0.5
-            topics.append(Topic(template=tpl.key, value=v, title=title, blurb=tpl.blurb_fmt.format(v=v),
-                                fact=tpl.fact, share_score=share,
-                                verify_score=1.0 if tpl.fact else 0.2, trend=trend))
-    topics.sort(key=lambda t: (-t.verify_score, -t.share_score, t.template, t.value))
-    return topics[:n]
+            topic = Topic(template=tpl.key, value=v, title=title, blurb=tpl.blurb_fmt.format(v=v),
+                          fact=tpl.fact, share_score=share,
+                          verify_score=1.0 if tpl.fact else 0.2, trend=trend)
+            # 같은 점수 안에서는 날짜로 돌린 순서(연속한 날은 다른 값)
+            cands.append(((-share, (idx - offset) % len(tpl.values), v), topic))
+        if cands:
+            best.append(min(cands, key=lambda c: c[0])[1])   # 틀마다 하나만
+    best.sort(key=lambda t: (-t.verify_score, -t.share_score, t.template, t.value))
+    return best[:n]
