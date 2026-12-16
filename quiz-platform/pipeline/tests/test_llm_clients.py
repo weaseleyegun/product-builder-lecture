@@ -195,3 +195,32 @@ def test_gemini_gives_up_after_busy_waits_and_never_retries_bad_request():
     with pytest.raises(LLMUnavailable):
         c.chat_json("s", "u")
     assert len(calls) == 1
+
+
+_DAILY = {"error": {"code": 429, "details": [{"violations": [
+    {"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}]}}
+_OK = {"candidates": [{"content": {"parts": [{"text": '{"ok": 1}'}]}}]}
+
+
+def test_gemini_daily_quota_moves_to_next_model_without_waiting():
+    paths, slept = [], []
+
+    def handler(req):
+        paths.append(req.url.path)
+        return httpx.Response(429, json=_DAILY) if "/models/A:" in req.url.path else httpx.Response(200, json=_OK)
+
+    c = GeminiClient("A", api_key="k", fallback_models=("B",), transport=httpx.MockTransport(handler),
+                     sleep=slept.append)
+    assert c.chat_json("s", "u")[0] == {"ok": 1}
+    assert c.chat_json("s", "u")[0] == {"ok": 1}
+    assert slept == [] and c.model == "B"
+    assert ["/models/A:" in p for p in paths] == [True, False, False]  # 한 번 넘어가면 그 뒤로는 B 만 부른다
+
+
+def test_gemini_daily_quota_on_last_model_fails_at_once():
+    calls, slept = [], []
+    c = GeminiClient("A", api_key="k", sleep=slept.append,
+                     transport=httpx.MockTransport(lambda req: calls.append(1) or httpx.Response(429, json=_DAILY)))
+    with pytest.raises(LLMUnavailable, match="daily quota"):
+        c.chat_json("s", "u")
+    assert len(calls) == 1 and slept == []

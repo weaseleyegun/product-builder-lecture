@@ -594,12 +594,12 @@ def test_attempt_counts_raw_and_dedupe_and_candidates_keep_raw_responses(tmp_pat
 
 
 def test_gen_llm_uses_gemini_when_env_key_set_and_scrubs_it(monkeypatch, tmp_path):
-    from alias_pipeline.config import GEN_GEMINI_MODEL
+    from alias_pipeline.config import GEN_GEMINI_MODELS
     from alias_pipeline.llm.gemini import GeminiClient
     monkeypatch.setenv("GEMINI_API_KEY", "gk-env-12345")
     deps = LocalGenDeps(tmp_path / "qp", secrets=[])
     llm = deps.llm()
-    assert isinstance(llm, GeminiClient) and llm.model == GEN_GEMINI_MODEL
+    assert isinstance(llm, GeminiClient) and llm.model == GEN_GEMINI_MODELS[0]
     assert "gk-env-12345" not in deps.scrub("failed with gk-env-12345")
 
 
@@ -618,3 +618,11 @@ def test_gen_llm_falls_back_to_ollama_without_key(monkeypatch, tmp_path):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     (tmp_path / "qp").mkdir()
     assert isinstance(LocalGenDeps(tmp_path / "qp", secrets=[]).llm(), OllamaClient)
+
+
+def test_gen_llm_falls_back_through_free_tier_models(monkeypatch, tmp_path):
+    from alias_pipeline.config import GEN_GEMINI_MODELS
+    monkeypatch.setenv("GEMINI_API_KEY", "gk-env-12345")
+    llm = LocalGenDeps(tmp_path / "qp", secrets=[]).llm()
+    assert llm.model == GEN_GEMINI_MODELS[0] and list(llm.fallback_models) == list(GEN_GEMINI_MODELS[1:])
+    assert len(set(GEN_GEMINI_MODELS)) == len(GEN_GEMINI_MODELS) >= 2

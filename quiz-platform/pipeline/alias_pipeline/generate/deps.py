@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ..auto.deps import LocalDeps, read_dev_vars
-from ..config import CACHE_DIR, DEFAULT_MODEL, GEN_GEMINI_MODEL, OLLAMA_URL, REPO
+from ..config import CACHE_DIR, DEFAULT_MODEL, GEN_GEMINI_MODELS, OLLAMA_URL, REPO
 
 CLI = "scripts/gen_song_quiz.mjs"
 TIMEOUTS = {"resolve": 1800, "assemble": 120, "submit": 300, "status": 600, "unpublish": 120, "export": 600}
@@ -44,7 +44,7 @@ class LocalGenDeps(LocalDeps):
         """키가 있으면 Gemini(생성만), 없으면 로컬 Ollama. 별칭 실행은 이 함수를 쓰지 않아 계속 Ollama 다."""
         if self._gemini_key:
             from ..llm.gemini import GeminiClient
-            return GeminiClient(GEN_GEMINI_MODEL, api_key=self._gemini_key)
+            return GeminiClient(GEN_GEMINI_MODELS[0], api_key=self._gemini_key, fallback_models=GEN_GEMINI_MODELS[1:])
         from ..llm.ollama import OllamaClient
         return OllamaClient(self.model, base_url=OLLAMA_URL)
 
