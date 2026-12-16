@@ -72,3 +72,16 @@ test('unpublish validates reason and id', async () => {
     r = await run('GET', '/api/admin/content/quiz/not-a-uuid', undefined, { db: { rows: rows() } });
     assert.strictEqual(r.res.status, 400);
 });
+
+test('unpublish truncates a long reason to 200 chars and keeps the p5: prefix', async () => {
+    const { res, db } = await run('POST', `/api/admin/content/quiz/${QID}/unpublish`, { reason: '가'.repeat(500) }, { db: { rows: rows() } });
+    assert.strictEqual(res.status, 200);
+    const hr = db.updates[0].payload.hidden_reason;
+    assert.ok(hr.startsWith('p5:')); assert.ok(hr.length <= 200);
+});
+
+test('get orders questions by created_at then id', async () => {
+    const { db } = await run('GET', `/api/admin/content/quiz/${QID}`, undefined, { db: { rows: rows() } });
+    const ords = db.log.filter((l) => l.startsWith('quiz_questions.order:'));
+    assert.deepStrictEqual(ords, ['quiz_questions.order:created_at', 'quiz_questions.order:id']);
+});

@@ -34,7 +34,8 @@ async function getQuiz(db, id) {
     const q = await db.from('quizzes').select('id, title, status, hidden_reason').eq('id', id).maybeSingle();
     if (q.error) return errorResponse(q.error.message, 500);
     if (!q.data) return errorResponse('Quiz not found', 404);
-    const kids = await db.from('quiz_questions').select('id, video_id, start_time, end_time, answer, options').eq('quiz_id', id);
+    const kids = await db.from('quiz_questions').select('id, video_id, start_time, end_time, answer, options').eq('quiz_id', id)
+        .order('created_at', { ascending: true }).order('id', { ascending: true });
     if (kids.error) return errorResponse(kids.error.message, 500);
     const { title, status, hidden_reason } = q.data;
     return jsonResponse({ id: q.data.id, title, status, hidden_reason: hidden_reason ?? null, questions: (kids.data || []).map((k) => ({ id: k.id, video_id: k.video_id, start_time: k.start_time, end_time: k.end_time, answer: k.answer, options: k.options })) });
@@ -44,7 +45,7 @@ async function unpublish(request, db, id) {
     let body = null;
     try { body = JSON.parse(await request.text()); } catch { /* reason 검사에서 걸러진다 */ }
     const reason = body && typeof body.reason === 'string' ? body.reason.trim() : '';
-    if (!reason || reason.length > 200) return errorResponse('reason is required (1~200 chars)', 400);
+    if (!reason) return errorResponse('reason is required', 400);
 
     const cur = await db.from('quizzes').select('id, status').eq('id', id).maybeSingle();
     if (cur.error) return errorResponse(cur.error.message, 500);
