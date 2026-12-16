@@ -61,6 +61,7 @@ Ollama 가 `127.0.0.1:11434` 에만 열려 있는지 확인: `netstat -ano | fin
 | `ADMIN_PASSWORD` | 관리자 계정 비밀번호 |
 | `PIPELINE_TOKEN` | 서비스 접속 토큰(16자 이상 무작위, 짧으면 서비스가 뜨지 않음) |
 | `DISCORD_WEBHOOK_URL` | 디스코드 채널 → 연동 → 웹후크 URL |
+| `GEMINI_API_KEY` | (선택) P5 퀴즈 생성용 Gemini 키. `.dev.vars` 대신 저장소 위 폴더의 `.env`(products/.env)에 두어도 된다. 없으면 생성도 Ollama 로 돈다(8장) |
 
 n8n 에는 이 중 `PIPELINE_TOKEN`, `DISCORD_WEBHOOK_URL` 두 개만 **환경변수로** 전달된다(`pipeline/n8n/start-n8n.ps1` 이 `.dev.vars` 를 읽어 프로세스 환경에만 넣는다). 워크플로 JSON 에는 값이 없고 `$env.PIPELINE_TOKEN` 처럼 이름만 있다.
 
@@ -291,7 +292,16 @@ node scripts/alias_apply.mjs --rollback-sql <batch_id>      # batch_id = 실행 
 
 ## 8. P5: 노래 퀴즈 자동 생성
 
-설계 문서: `docs/superpowers/specs/2026-12-16-p5-content-generation-design.md`. 별칭 파이프라인과 같은 서비스(8765)·n8n·Ollama 를 쓴다.
+설계 문서: `docs/superpowers/specs/2026-12-16-p5-content-generation-design.md`. 별칭 파이프라인과 같은 서비스(8765)·n8n 을 쓴다.
+
+**생성 LLM 은 Gemini 무료 등급이다**(2026-12-16 결정, 유료 결제 안 함). 로컬 qwen3:8b 는 곡-가수 짝을 자주 틀려 측정한 8개 주제 모두 30곡을 못 채웠다. `GEMINI_API_KEY` 를 환경변수 → `.dev.vars` → `products/.env` 순으로 찾고, 없으면 Ollama 로 돈다. 별칭 실행·정답 점검은 계속 Ollama 다.
+
+- 무료 한도는 **모델마다 하루 20회**다. 하루 실행은 주제 3개 × 약 4회 = 최대 12회 정도라 들어간다.
+- 한 모델의 하루 한도가 차면(429, 한도 이름에 `PerDay`) 기다리지 않고 다음 모델로 넘어간다. 순서는 `config.py` 의 `GEN_GEMINI_MODELS`. 모두 차면 바로 `llm_unavailable` 로 실패하고 다음 날 다시 한다. 한도는 태평양 시간 자정(한국 오후 4~5시)에 풀린다.
+- 혼잡(503)·분당 한도(429)·시간 초과는 10·30·60·120초 쉬며 다시 시도하고, 그래도 안 되면 다음 모델로 넘어간다.
+- 첫 측정(2026-12-16): HYBE 주제가 45곡 중 usable 42(근거 확인 33)로 기준을 넘었다. 같은 날 탐색 호출과 혼잡 재시도로 한도를 먼저 써서 나머지 주제는 측정하지 못했다. `measure` 는 주제 8개라 한도를 많이 쓰므로 매일 실행과 같은 날 돌리지 않는다.
+- 목록의 모델이 없어지면(404 "no longer available") `GEN_GEMINI_MODELS` 에서 뺀다. 남은 모델 확인: AI Studio 의 모델 목록.
+- 키가 유출되면 Google 이 자동으로 막는다(403 "reported as leaked"). 키는 코드·커밋에 절대 넣지 않는다. 2026-12-16 에 옛 키가 공개 저장소 기록(`scripts/gas/quizrank_agent.js`)에 남아 있어 막혔다.
 
 ### 8-1. 생성 단계와 매일 흐름
 
@@ -341,7 +351,9 @@ python -m alias_pipeline.generate enable song_quiz    # 자동 공개 켜기
 |---|---|---|
 | `queue_full` 관리자 초안 대기열이 가득 | 관리자 API 가 429 로 초안 등록을 거절 | 관리자 화면에서 쌓인 초안을 공개하거나 숨겨 비운다. 그날은 쉬고 다음 날 다시 한다. 급하면 비운 뒤 `generate run` |
 | `pending_backlog` 검토 대기 5개 | 초안이 5개 이상 처리 안 됨 | 관리자 화면에서 초안을 처리(공개·숨김)한다. 5개 아래로 줄면 다음 실행부터 다시 만든다. `generate status` 의 `대기` 수로 확인 |
-| `llm_unavailable` / Ollama 연결 못 함 | Ollama 꺼짐 | Ollama 앱 실행(`ollama list`). 서비스는 시작 전 최대 5분 기다린다. 실패해도 상태는 안 바뀌어 다음 실행이 다시 한다. 4장의 Ollama 항목과 같다 |
+| `llm_unavailable` / `gemini daily quota exhausted` | Gemini 모델들의 오늘 무료 한도를 다 씀 | 정상적인 멈춤이다. 다음 날(한국 오후 4~5시 이후) 실행이 다시 한다. 매일 나면 `measure` 를 같은 날 돌렸는지 확인한다(측정은 주제 8개라 한도를 많이 쓴다) |
+| `llm_unavailable` / `gemini HTTP 403` | 키가 막힘(유출 신고 등) | AI Studio 에서 새 키를 만들고 옛 키를 지운 뒤 `.env` 의 값을 바꾼다 |
+| `llm_unavailable` / Ollama 연결 못 함 (키가 없을 때만) | Ollama 꺼짐 | Ollama 앱 실행(`ollama list`). 서비스는 시작 전 최대 5분 기다린다. 실패해도 상태는 안 바뀌어 다음 실행이 다시 한다. 4장의 Ollama 항목과 같다 |
 | `topics_failed` | 주제 3개가 모두 곡 수·근거·영상에서 탈락 | 알림 오류와 `report.md` 의 단계별 탈락(songlist·evidence·video·pick·overlap·assemble·submit. `pick` 은 가수당 10곡 상한을 지키면 30곡이 안 되는 경우)을 본다. 며칠 이어지면 `generate measure` 로 어느 단계가 막는지 본다 |
 | `already_today` | 오늘 이미 성공 | 정상(디스코드 알림 없음). 또 만들고 싶으면 `generate run --force` 또는 n8n 수동 실행(수동 실행은 별칭만 강제하므로 생성은 `generate run --force`) |
 | 409 | 별칭 실행이나 다른 생성이 돌고 있음 | 정상. 조용히 끝난다 |

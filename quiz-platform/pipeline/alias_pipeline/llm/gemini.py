@@ -23,6 +23,10 @@ class _DailyQuota(Exception):
     """이 모델의 오늘 무료 한도가 찼다."""
 
 
+class _StillBusy(Exception):
+    """BUSY_WAITS 를 다 기다려도 이 모델이 계속 혼잡하다."""
+
+
 class GeminiClient:
     """Gemini REST `generateContent`. 키는 URL 이 아니라 헤더(`x-goog-api-key`)로 보낸다(로그·히스토리에 남지 않게)."""
 
@@ -75,7 +79,10 @@ class GeminiClient:
             except _DailyQuota:
                 if not self.fallback_models:
                     raise LLMUnavailable(f"gemini daily quota exhausted ({self.model})") from None
-                self.model = self.name = self.fallback_models.pop(0)
+            except _StillBusy as e:  # 한 모델만 붐비는 경우가 많다(측정 2026-12-16) → 다른 모델로
+                if not self.fallback_models:
+                    raise LLMUnavailable(str(e)) from None
+            self.model = self.name = self.fallback_models.pop(0)
 
     def _post_one(self, body: dict) -> httpx.Response:
         """한 번 보내고, 일시적 오류면 BUSY_WAITS 만큼 쉬며 다시 보낸다. 끝내 안 되면 LLMUnavailable."""
@@ -94,6 +101,6 @@ class GeminiClient:
                 if r.status_code not in _BUSY:
                     raise LLMUnavailable(problem)
             if wait is None:
-                raise LLMUnavailable(problem)
+                raise _StillBusy(problem)
             self._sleep(wait)
         raise LLMUnavailable("unreachable")  # pragma: no cover

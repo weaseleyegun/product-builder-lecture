@@ -224,3 +224,15 @@ def test_gemini_daily_quota_on_last_model_fails_at_once():
     with pytest.raises(LLMUnavailable, match="daily quota"):
         c.chat_json("s", "u")
     assert len(calls) == 1 and slept == []
+
+
+def test_gemini_model_still_busy_after_waits_moves_to_next_model():
+    slept = []
+
+    def handler(req):
+        return httpx.Response(503, json={}) if "/models/A:" in req.url.path else httpx.Response(200, json=_OK)
+
+    c = GeminiClient("A", api_key="k", fallback_models=("B",), transport=httpx.MockTransport(handler),
+                     sleep=slept.append)
+    assert c.chat_json("s", "u")[0] == {"ok": 1}
+    assert c.model == "B" and slept == list(BUSY_WAITS)
