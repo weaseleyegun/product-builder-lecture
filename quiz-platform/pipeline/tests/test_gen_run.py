@@ -626,3 +626,11 @@ def test_gen_llm_falls_back_through_free_tier_models(monkeypatch, tmp_path):
     llm = LocalGenDeps(tmp_path / "qp", secrets=[]).llm()
     assert llm.model == GEN_GEMINI_MODELS[0] and list(llm.fallback_models) == list(GEN_GEMINI_MODELS[1:])
     assert len(set(GEN_GEMINI_MODELS)) == len(GEN_GEMINI_MODELS) >= 2
+
+
+def test_local_gen_deps_accepts_log_like_service_main(tmp_path):
+    # service/__main__.py 가 LocalGenDeps(REPO, log=print) 로 만든다(2026-12-16 배포 때 이 인자가 없어 서비스가 안 떴다)
+    logs = []
+    deps = LocalGenDeps(tmp_path, secrets=[], log=logs.append)
+    deps.log("hi")
+    assert logs == ["hi"]

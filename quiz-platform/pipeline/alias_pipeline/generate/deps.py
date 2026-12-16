@@ -27,8 +27,8 @@ def gemini_key(repo: Path) -> str:
 
 class LocalGenDeps(LocalDeps):
     def __init__(self, repo: Path = REPO, *, run: Callable = subprocess.run, secrets: list[str] | None = None,
-                 model: str = DEFAULT_MODEL):
-        super().__init__(repo, run=run, secrets=secrets, model=model)
+                 model: str = DEFAULT_MODEL, log: Callable[[str], None] = lambda m: None):
+        super().__init__(repo, run=run, secrets=secrets, model=model, log=log)
         self._http = None
         self._gemini_key = gemini_key(self.repo)
         if self._gemini_key:
