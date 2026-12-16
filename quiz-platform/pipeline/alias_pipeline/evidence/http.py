@@ -82,3 +82,19 @@ class Http:
     def get_text(self, source: str, url: str, params: dict, headers: dict | None = None,
                  extract: Callable[[str], str] | None = None) -> str:
         return self._get(source, url, params, headers, str, extract)
+
+    def get_bytes(self, source: str, url: str, max_bytes: int) -> bytes:
+        """원본 바이트를 받는다(캐시 없음). 오류 응답이거나 `max_bytes` 를 넘으면 `SourceUnavailable`."""
+        self._throttle(source)
+        try:
+            with self._client.stream("GET", url) as r:
+                if r.status_code >= 400:
+                    raise SourceUnavailable(source, f"HTTP {r.status_code}")
+                buf = bytearray()
+                for chunk in r.iter_bytes():
+                    buf += chunk
+                    if len(buf) > max_bytes:
+                        raise SourceUnavailable(source, "response too large")
+                return bytes(buf)
+        except httpx.HTTPError as e:
+            raise SourceUnavailable(source, type(e).__name__) from e
