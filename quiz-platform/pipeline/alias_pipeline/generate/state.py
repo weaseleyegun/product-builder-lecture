@@ -1,0 +1,115 @@
+"""P5 생성 기록: 만든 초안, 사람이 어떻게 다뤘는지(결과), 연속 통과 수, 자동 공개 스위치."""
+import json
+import os
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+Outcome = Literal["pending", "as_is", "edited", "rejected"]
+
+STREAK_NEEDED = 20
+PENDING_SKIP_DAYS = 14
+DEFAULT_CONFIG = {"auto_publish": {"song_quiz": False}}
+
+
+class GenEntry(BaseModel):
+    quiz_id: str
+    kind: str = "song_quiz"
+    title: str
+    created_at: str
+    machine_ok: bool
+    machine_why: list[str] = Field(default_factory=list)
+    auto_published: bool = False
+    snapshot: list[dict] = Field(default_factory=list)
+    song_keys: list[str] = Field(default_factory=list)
+    outcome: Outcome = "pending"
+    outcome_at: str | None = None
+
+
+class GenState(BaseModel):
+    entries: list[GenEntry] = Field(default_factory=list)
+
+
+def _write_atomic(path: Path, data: dict) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def load_state(path: Path) -> GenState:
+    path = Path(path)
+    if not path.exists():
+        return GenState()
+    return GenState.model_validate_json(path.read_text(encoding="utf-8"))
+
+
+def save_state(path: Path, state: GenState) -> None:
+    _write_atomic(path, state.model_dump())
+
+
+def _parse(ts: str) -> datetime:
+    dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def _option_key(o: dict) -> tuple:
+    return (o.get("text"), bool(o.get("isCorrect")))
+
+
+def _question_key(q: dict) -> tuple:
+    """별칭·id 는 뺀다. 보기는 순서와 무관하게 비교한다."""
+    return (q.get("video_id"), q.get("start_time"), q.get("end_time"), q.get("answer"),
+            tuple(sorted(_option_key(o) for o in (q.get("options") or []))))
+
+
+def _keys(questions: list[dict]) -> list[tuple]:
+    return sorted(_question_key(q) for q in questions)
+
+
+def classify_outcome(entry: GenEntry, status_row: dict) -> Outcome:
+    if not status_row.get("found", True):
+        return "rejected"
+    status = status_row.get("status")
+    if status == "hidden":
+        return "rejected"
+    if status != "published":
+        return "pending"
+    return "as_is" if _keys(entry.snapshot) == _keys(status_row.get("questions") or []) else "edited"
+
+
+def streak(state: GenState, kind: str, now: datetime) -> int:
+    """기계 판정 ok 인 초안만 생성 순서대로 본다. as_is +1, edited/rejected 는 0, pending 은 건너뛴다.
+    (14일 넘은 pending 도, 아직 14일 안인 pending 도 끊지도 늘리지도 않는다.)"""
+    now = now if now.tzinfo else now.replace(tzinfo=timezone.utc)
+    n = 0
+    for e in sorted((e for e in state.entries if e.kind == kind and e.machine_ok), key=lambda e: _parse(e.created_at)):
+        if e.outcome == "as_is":
+            n += 1
+        elif e.outcome in ("edited", "rejected"):
+            n = 0
+        elif _parse(e.created_at) < now - timedelta(days=PENDING_SKIP_DAYS):
+            continue  # 오래 묵은 pending: 건너뜀
+    return n
+
+
+def pending_count(state: GenState, kind: str) -> int:
+    return sum(1 for e in state.entries if e.kind == kind and e.outcome == "pending")
+
+
+def load_config(path: Path) -> dict:
+    path = Path(path)
+    if not path.exists():
+        return json.loads(json.dumps(DEFAULT_CONFIG))
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def disable(path: Path, kind: str, reason: str) -> None:
+    """서비스가 쓰는 유일한 쓰기: 스위치를 끈다."""
+    cfg = load_config(path)
+    cfg.setdefault("auto_publish", {})[kind] = False
+    cfg.setdefault("disabled_log", []).append({"kind": kind, "reason": reason, "at": datetime.now(timezone.utc).isoformat()})
+    _write_atomic(path, cfg)
