@@ -57,13 +57,36 @@ function getPlaySession() {
     }
 }
 
+// 유입 경로 표시: 처음 들어온 URL 의 ?ref= 를 이 브라우저 세션 동안 기억한다 (서버 규칙과 같은 형식만)
+var PLAY_REF_RE = /^[a-z0-9_]{2,20}$/;
+
+function getPlayRef() {
+    var fromUrl = null;
+    try {
+        var v = new URLSearchParams(window.location.search).get('ref');
+        if (v && PLAY_REF_RE.test(v)) fromUrl = v;
+    } catch (e) { /* ignore */ }
+    try {
+        var saved = sessionStorage.getItem('qr_ref');
+        if (saved && PLAY_REF_RE.test(saved)) return saved;
+        if (fromUrl) sessionStorage.setItem('qr_ref', fromUrl);
+    } catch (e) { /* 저장소 사용 불가: 이번 URL 의 값만 쓴다 */ }
+    return fromUrl;
+}
+
+// 어느 페이지로 들어오든 처음 들어온 순간에 기억해 둔다 (플레이 시작 전에 다른 페이지로 옮겨 가도 유지)
+getPlayRef();
+
 function registerPlay(type, id) {
     if (!id) return;
     try {
+        var payload = { type: type, id: id, session: getPlaySession() };
+        var ref = getPlayRef();
+        if (ref) payload.ref = ref;
         fetch(API_BASE_URL + '/api/play-start', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ type: type, id: id, session: getPlaySession() }),
+            body: JSON.stringify(payload),
             keepalive: true
         }).catch(function () { /* 집계 실패는 게임에 영향 없음 */ });
     } catch (e) { /* ignore */ }
