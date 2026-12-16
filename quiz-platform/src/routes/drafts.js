@@ -13,6 +13,7 @@ import { jsonResponse, errorResponse } from '../helpers/cors.js';
 import { UUID_RE, childCount } from '../helpers/list.js';
 import { validateQuizDraft, validateWorldcupDraft } from '../quality/validate.js';
 import { LIMITS } from '../quality/constants.js';
+import { authenticateAdmin } from './admin_auth.js';
 
 const KINDS = {
     quiz: {
@@ -40,17 +41,6 @@ const MAX_BODY_CHARS = 200 * 1024; // 요청 본문 상한
 // kind 이름 → 설정. 문자열만 허용하고 프로토타입 키('__proto__', 'constructor' …)는 거절한다.
 function getKind(name) {
     return typeof name === 'string' && Object.prototype.hasOwnProperty.call(KINDS, name) ? KINDS[name] : null;
-}
-
-async function authenticateAdmin(request, supabase, env) {
-    const header = request.headers.get('Authorization') || '';
-    const token = header.startsWith('Bearer ') ? header.slice(7).trim() : null;
-    if (!token) return { err: errorResponse('Authorization header missing', 401) };
-
-    const { data, error } = await supabase.auth.getUser(token);
-    if (error || !data || !data.user) return { err: errorResponse('Invalid or expired token', 401) };
-    if (data.user.email !== (env.ADMIN_EMAIL || 'agent@quizrank.com')) return { err: errorResponse('Admin only', 403) };
-    return { token, user: data.user };
 }
 
 // 본문을 크기 제한과 함께 JSON으로 읽는다. { json } | { status, message }
