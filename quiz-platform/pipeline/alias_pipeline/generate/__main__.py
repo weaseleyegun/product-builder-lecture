@@ -23,7 +23,7 @@ def enable(kind: str, state_path: Path, config_path: Path, now: datetime | None 
         print(f"거부: 연속 통과 {n} < {STREAK_NEEDED}. 자동 공개를 켤 수 없습니다.")
         return 1
     cfg = load_config(config_path)
-    cfg["auto_publish"][kind] = True
+    cfg.setdefault("auto_publish", {})[kind] = True
     _write_atomic(config_path, cfg)
     print(f"{kind} 자동 공개를 켰습니다 (연속 통과 {n}).")
     return 0
@@ -32,7 +32,7 @@ def enable(kind: str, state_path: Path, config_path: Path, now: datetime | None 
 def status(state_path: Path, config_path: Path, now: datetime | None = None) -> int:
     now = now or datetime.now(timezone.utc)
     state, cfg = load_state(state_path), load_config(config_path)
-    for kind, on in sorted(cfg["auto_publish"].items()):
+    for kind, on in sorted(cfg.setdefault("auto_publish", {}).items()):
         print(f"{kind}: 연속 통과 {streak(state, kind, now)}/{STREAK_NEEDED}, 대기 {pending_count(state, kind)}, 자동 공개 {'ON' if on else 'OFF'}")
     return 0
 

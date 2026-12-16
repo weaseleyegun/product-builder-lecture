@@ -129,23 +129,129 @@ def test_enable_writes_switch_at_20(tmp_path, capsys):
     assert load_config(cp)["auto_publish"]["song_quiz"] is True
 
 
-def _writes_true(tree):
-    for node in ast.walk(tree):
-        targets, value = [], None
-        if isinstance(node, ast.Assign):
-            targets, value = node.targets, node.value
-        elif isinstance(node, ast.AnnAssign) and node.value is not None:
-            targets, value = [node.target], node.value
-        if isinstance(value, ast.Constant) and value.value is True:
-            for t in targets:
-                if "auto_publish" in ast.unparse(t):
-                    yield node
+def _truthy_const(node) -> bool:
+    return isinstance(node, ast.Constant) and bool(node.value)
+
+
+def _has_truthy(node) -> bool:
+    """값 위치의 참 상수가 있는가(딕셔너리 키 문자열은 값이 아니므로 제외)."""
+    keys = {id(k) for n in ast.walk(node) if isinstance(n, ast.Dict) for k in n.keys if k is not None}
+    return any(_truthy_const(n) and id(n) not in keys for n in ast.walk(node))
+
+
+def _mentions(node, tainted) -> bool:
+    return any(
+        (isinstance(n, ast.Constant) and n.value == "auto_publish")
+        or (isinstance(n, ast.Name) and (n.id == "auto_publish" or n.id in tainted))
+        or (isinstance(n, ast.Attribute) and n.attr == "auto_publish")
+        for n in ast.walk(node)
+    ) or "auto_publish" in ast.unparse(node)
+
+
+def find_switch_writes(source: str) -> list[str]:
+    """auto_publish 에 참(truthy) 값을 쓸 수 있는 모든 구문을 찾아 '함수명:줄' 로 돌려준다."""
+    tree = ast.parse(source)
+    hits: list[str] = []
+
+    def scope_walk(scope, name):
+        body_nodes = []
+        stack = list(ast.iter_child_nodes(scope))
+        while stack:  # 이 스코프 안(중첩 함수 제외)의 노드
+            n = stack.pop()
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                scope_walk(n, n.name)
+                continue
+            body_nodes.append(n)
+            stack.extend(ast.iter_child_nodes(n))
+        tainted = set()
+        for n in body_nodes:
+            if isinstance(n, ast.Assign) and "auto_publish" in ast.unparse(n.value):
+                tainted |= {t.id for t in n.targets if isinstance(t, ast.Name)}
+        for n in body_nodes:
+            flagged = False
+            if isinstance(n, (ast.Assign, ast.AnnAssign, ast.AugAssign)) and n.value is not None and _truthy_const(n.value):
+                targets = n.targets if isinstance(n, ast.Assign) else [n.target]
+                for t in targets:
+                    base = t
+                    while isinstance(base, ast.Subscript):
+                        if _mentions(base.value, tainted):
+                            flagged = True
+                        base = base.value
+                    if isinstance(base, ast.Name) and base.id in tainted and isinstance(t, ast.Subscript):
+                        flagged = True
+                    if "auto_publish" in ast.unparse(t):
+                        flagged = True
+            if isinstance(n, ast.Dict):
+                for k, v in zip(n.keys, n.values):
+                    if isinstance(k, ast.Constant) and k.value == "auto_publish" and _has_truthy(v):
+                        flagged = True
+            if isinstance(n, ast.Call):
+                for kw in n.keywords:
+                    if kw.arg == "auto_publish" and _has_truthy(kw.value):
+                        flagged = True
+                if isinstance(n.func, ast.Attribute) and n.func.attr == "update" and _mentions(n.func.value, tainted):
+                    flagged = True
+            if flagged:
+                hits.append(f"{name}:{n.lineno}")
+
+    scope_walk(tree, "<module>")
+    return hits
+
+
+@pytest.mark.parametrize("src", [
+    'cfg["auto_publish"]["k"] = True',
+    'ap = cfg["auto_publish"]\nap[kind] = True',
+    'def f(cfg, kind):\n    ap = cfg.setdefault("auto_publish", {})\n    ap[kind] = 1',
+    'cfg["auto_publish"].update({"k": True})',
+    'ap = cfg["auto_publish"]\nap.update(k=True)',
+    'cfg = {"auto_publish": {"song_quiz": True}}',
+    'cfg = dict(auto_publish={"song_quiz": True})',
+    'cfg["auto_publish"]["k"] = "yes"',
+    'cfg.setdefault("auto_publish", {})[kind] = True',
+])
+def test_checker_flags_evasion_forms(src):
+    assert find_switch_writes(src), src
+
+
+def test_checker_ignores_false_writes():
+    assert find_switch_writes('cfg.setdefault("auto_publish", {})[kind] = False\nx = {"auto_publish": {"a": False}}') == []
 
 
 def test_no_module_other_than_main_writes_true():
     root = Path(gen_main.__file__).resolve().parents[1]
     hits = []
     for py in sorted(root.rglob("*.py")):
-        for node in _writes_true(ast.parse(py.read_text(encoding="utf-8"))):
-            hits.append(py.relative_to(root).as_posix())
-    assert hits == ["generate/__main__.py"]
+        for h in find_switch_writes(py.read_text(encoding="utf-8")):
+            hits.append(f"{py.relative_to(root).as_posix()}:{h.split(':')[0]}")
+    assert len(hits) == 1, hits
+    assert hits[0].startswith("generate/__main__.py:enable:") or hits[0].split(":")[0] == "generate/__main__.py"
+    # 허용된 단 하나의 위치는 함수 enable 안이다.
+    src = (root / "generate" / "__main__.py").read_text(encoding="utf-8")
+    assert [h.split(":")[0] for h in find_switch_writes(src)] == ["enable"]
+
+
+def test_disable_leaves_false_even_if_started_true(tmp_path):
+    c = tmp_path / "c.json"
+    c.write_text(json.dumps({"auto_publish": {"song_quiz": True}}), encoding="utf-8")
+    disable(c, "song_quiz", "bad")
+    assert load_config(c)["auto_publish"]["song_quiz"] is False
+
+
+def test_none_and_int_mixed_values_do_not_crash():
+    snap = [q(s=None, qid="1"), q(s=5, qid="2")]
+    assert classify_outcome(entry(snap=snap), row(questions=[q(s=5, qid="a"), q(s=None, qid="b")])) == "as_is"
+    assert classify_outcome(entry(snap=snap), row(questions=[q(s=5, qid="a"), q(s=7, qid="b")])) == "edited"
+    mixed = [{"text": None, "isCorrect": True}, {"text": "x", "isCorrect": False}]
+    assert classify_outcome(entry(snap=[q(opts=[])] ), row(questions=[dict(q(qid="z"), options=mixed)])) == "edited"
+
+
+def test_empty_snapshot_is_pending():
+    assert classify_outcome(entry(snap=[]), row()) == "pending"
+
+
+def test_enable_and_status_tolerate_config_without_auto_publish(tmp_path, capsys):
+    sp, cp = _setup(tmp_path, 20)
+    cp.write_text("{}", encoding="utf-8")
+    assert gen_main.status(sp, cp, NOW) == 0
+    assert gen_main.enable("song_quiz", sp, cp, NOW) == 0
+    assert load_config(cp)["auto_publish"]["song_quiz"] is True

@@ -1,7 +1,9 @@
 """P5 생성 기록: 만든 초안, 사람이 어떻게 다뤘는지(결과), 연속 통과 수, 자동 공개 스위치."""
 import json
 import os
-from datetime import datetime, timedelta, timezone
+import tempfile
+from collections import Counter
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
@@ -10,7 +12,6 @@ from pydantic import BaseModel, Field
 Outcome = Literal["pending", "as_is", "edited", "rejected"]
 
 STREAK_NEEDED = 20
-PENDING_SKIP_DAYS = 14
 DEFAULT_CONFIG = {"auto_publish": {"song_quiz": False}}
 
 
@@ -35,9 +36,15 @@ class GenState(BaseModel):
 def _write_atomic(path: Path, data: dict) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(json.dumps(data, ensure_ascii=False, indent=2))
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
 
 
 def load_state(path: Path) -> GenState:
@@ -63,11 +70,12 @@ def _option_key(o: dict) -> tuple:
 def _question_key(q: dict) -> tuple:
     """별칭·id 는 뺀다. 보기는 순서와 무관하게 비교한다."""
     return (q.get("video_id"), q.get("start_time"), q.get("end_time"), q.get("answer"),
-            tuple(sorted(_option_key(o) for o in (q.get("options") or []))))
+            frozenset(Counter(_option_key(o) for o in (q.get("options") or [])).items()))
 
 
-def _keys(questions: list[dict]) -> list[tuple]:
-    return sorted(_question_key(q) for q in questions)
+def _keys(questions: list[dict]) -> Counter:
+    """멀티셋 비교(정렬하지 않으므로 None 과 int 가 섞여도 예외가 없다)."""
+    return Counter(_question_key(q) for q in questions)
 
 
 def classify_outcome(entry: GenEntry, status_row: dict) -> Outcome:
@@ -78,6 +86,8 @@ def classify_outcome(entry: GenEntry, status_row: dict) -> Outcome:
         return "rejected"
     if status != "published":
         return "pending"
+    if not entry.snapshot:
+        return "pending"  # 스냅샷이 비었으면(생성 버그) 깨끗한 통과로 세지 않는다
     return "as_is" if _keys(entry.snapshot) == _keys(status_row.get("questions") or []) else "edited"
 
 
@@ -91,8 +101,7 @@ def streak(state: GenState, kind: str, now: datetime) -> int:
             n += 1
         elif e.outcome in ("edited", "rejected"):
             n = 0
-        elif _parse(e.created_at) < now - timedelta(days=PENDING_SKIP_DAYS):
-            continue  # 오래 묵은 pending: 건너뜀
+        # pending 은 14일 안이든 넘었든 모두 건너뛴다(끊지도 늘리지도 않음).
     return n
 
 
