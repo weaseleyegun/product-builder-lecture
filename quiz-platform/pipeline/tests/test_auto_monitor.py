@@ -99,3 +99,12 @@ def test_report_has_generation_section_with_streak(tmp_path):
 def test_report_without_generation_has_no_section(tmp_path):
     (tmp_path / "auto").mkdir()
     assert "## 생성" not in write_report(tmp_path, None).read_text(encoding="utf-8")
+
+
+def test_malformed_generation_row_does_not_stop_report(tmp_path):
+    auto = tmp_path / "auto"
+    auto.mkdir()
+    bad = {"run_id": "gen-x", "status": "failed", "attempts": 5, "unpublish_failed": 7}
+    (auto / "gen_runs.jsonl").write_text(json.dumps(bad) + "\n", encoding="utf-8")
+    md = write_report(tmp_path, None).read_text(encoding="utf-8")
+    assert "생성 섹션 읽기 실패: TypeError" in md and "## 점검" in md

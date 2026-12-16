@@ -147,8 +147,8 @@ from alias_pipeline.generate.run import GenSummary  # noqa: E402
 
 
 class Gen:
-    def __init__(self, gate: threading.Event | None = None, boom: str | None = None):
-        self.gate, self.boom, self.calls = gate, boom, []
+    def __init__(self, log_path, gate: threading.Event | None = None, boom: str | None = None):
+        self.log_path, self.gate, self.boom, self.calls = log_path, gate, boom, []
 
     def __call__(self, run_id, kind, force, progress):
         self.calls.append((run_id, kind, force))
@@ -159,25 +159,26 @@ class Gen:
             raise RuntimeError(self.boom)
         s = GenSummary(run_id=run_id, status="succeeded", kind=kind, started_at=NOW.isoformat(), finished_at=NOW.isoformat(),
                        title="테스트 퀴즈", songs=30, machine_ok=True)
-        gen_log = tmp_gen_log[0]
+        gen_log = self.log_path
         gen_log.parent.mkdir(parents=True, exist_ok=True)
         with gen_log.open("a", encoding="utf-8") as f:   # run_generate 가 하는 일을 흉내낸다
             f.write(s.model_dump_json() + "\n")
         return s
 
 
-tmp_gen_log: list = [None]
+
+def GL(tmp_path):
+    return tmp_path / "auto" / "gen_runs.jsonl"
 
 
 def gen_client(tmp_path, generator, runner=None):
-    tmp_gen_log[0] = tmp_path / "auto" / "gen_runs.jsonl"
     return TestClient(create_app(token=TOKEN, runner=runner or Runner(), runs_dir=tmp_path, clock=lambda: NOW,
                                  ollama_ok=lambda: True, generator=generator))
 
 
 def test_post_generate_runs_generator_and_get_reports_it(tmp_path):
-    gate, gen = threading.Event(), None
-    gen = Gen(gate=gate)
+    gate = threading.Event()
+    gen = Gen(GL(tmp_path), gate=gate)
     c = gen_client(tmp_path, gen)
     r = c.post("/generate", json={"kind": "song_quiz", "force": True}, headers=AUTH)
     assert r.status_code == 202
@@ -190,14 +191,14 @@ def test_post_generate_runs_generator_and_get_reports_it(tmp_path):
     assert done["status"] == "succeeded" and done["title"] == "테스트 퀴즈"
     assert gen.calls == [(run_id, "song_quiz", True)]
     # 서비스 재시작 뒤에도 gen_runs.jsonl 에서 찾는다
-    c2 = gen_client(tmp_path, Gen())
+    c2 = gen_client(tmp_path, Gen(GL(tmp_path)))
     assert c2.get(f"/runs/{run_id}", headers=AUTH).json()["title"] == "테스트 퀴즈"
     assert not (tmp_path / "auto" / "runs.jsonl").exists()
 
 
 def test_generate_while_alias_run_is_409(tmp_path):
     gate = threading.Event()
-    c = gen_client(tmp_path, Gen(), runner=Runner(gate=gate))
+    c = gen_client(tmp_path, Gen(GL(tmp_path)), runner=Runner(gate=gate))
     alias_id = c.post("/runs", json={}, headers=AUTH).json()["run_id"]
     r = c.post("/generate", json={"kind": "song_quiz"}, headers=AUTH)
     assert r.status_code == 409 and r.json() == {"error": "running", "run_id": alias_id}
@@ -207,7 +208,7 @@ def test_generate_while_alias_run_is_409(tmp_path):
 
 def test_alias_run_while_generate_is_409(tmp_path):
     gate = threading.Event()
-    c = gen_client(tmp_path, Gen(gate=gate))
+    c = gen_client(tmp_path, Gen(GL(tmp_path), gate=gate))
     gen_id = c.post("/generate", json={"kind": "song_quiz"}, headers=AUTH).json()["run_id"]
     r = c.post("/runs", json={"force": True}, headers=AUTH)
     assert r.status_code == 409 and r.json()["run_id"] == gen_id
@@ -216,7 +217,7 @@ def test_alias_run_while_generate_is_409(tmp_path):
 
 
 def test_unknown_kind_is_400(tmp_path):
-    gen = Gen()
+    gen = Gen(GL(tmp_path))
     c = gen_client(tmp_path, gen)
     assert c.post("/generate", json={"kind": "movie_quiz"}, headers=AUTH).status_code == 400
     assert gen.calls == []
@@ -224,7 +225,7 @@ def test_unknown_kind_is_400(tmp_path):
 
 
 def test_generate_failure_does_not_touch_runs_jsonl(tmp_path):
-    c = gen_client(tmp_path, Gen(boom="kaboom " + "x" * 600))
+    c = gen_client(tmp_path, Gen(GL(tmp_path), boom="kaboom " + "x" * 600))
     run_id = c.post("/generate", json={"kind": "song_quiz"}, headers=AUTH).json()["run_id"]
     r = wait_done(c, run_id)
     assert r["status"] == "failed" and "kaboom" in r["error"] and len(r["error"]) <= 500
@@ -240,8 +241,7 @@ def test_generate_without_generator_is_503(tmp_path):
 
 
 def test_generate_waits_for_ollama(tmp_path):
-    answers, sleeps, gen = iter([False, True]), [], Gen()
-    tmp_gen_log[0] = tmp_path / "auto" / "gen_runs.jsonl"
+    answers, sleeps, gen = iter([False, True]), [], Gen(GL(tmp_path))
     c = TestClient(create_app(token=TOKEN, runner=Runner(), runs_dir=tmp_path, clock=lambda: NOW, generator=gen,
                               ollama_ok=lambda: next(answers), ollama_wait=300, ollama_poll=10, sleep=sleeps.append))
     wait_done(c, c.post("/generate", json={"kind": "song_quiz"}, headers=AUTH).json()["run_id"])

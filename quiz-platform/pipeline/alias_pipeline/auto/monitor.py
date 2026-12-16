@@ -123,8 +123,8 @@ def write_report(runs_dir: Path, targets_path: Path | None) -> Path:
     try:   # 생성 섹션이 깨져도 별칭 리포트는 쓴다
         gen = build_gen_section(_read_runs(auto / "gen_runs.jsonl"), load_gen_state(auto / "generate_state.json"),
                                 load_config(auto / "generate_config.json"), datetime.now())
-    except (ValueError, OSError):
-        gen = ["## 생성", "", "생성 기록을 읽지 못했습니다.", ""]
+    except Exception as e:  # noqa: BLE001 — 깨진 생성 기록 한 줄이 별칭 리포트를 막으면 안 된다
+        gen = ["## 생성", "", f"생성 섹션 읽기 실패: {type(e).__name__}", ""]
     md = build_report(runs, songs_done=len(load_state(auto / "state.json")), songs_total=total,
                       open_suspects=len(suspects), dead_open=sum(1 for r in suspects if r.get("verdict") == "dead"), gen=gen)
     out = auto / "report.md"

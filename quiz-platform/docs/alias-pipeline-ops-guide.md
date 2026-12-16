@@ -295,7 +295,7 @@ node scripts/alias_apply.mjs --rollback-sql <batch_id>      # batch_id = 실행 
 
 ### 8-1. 생성 단계와 매일 흐름
 
-매일 04:00 n8n 이 **별칭 실행 → 디스코드 알림**을 끝낸 뒤(별칭이 성공이든 실패든, 오늘은 이미 했다고 건너뛰든) 이어서 `POST /generate {"kind":"song_quiz","force":false}` 를 보낸다. 별칭 실행과 생성은 **동시에 돌지 않는다**(둘 중 하나라도 돌고 있으면 409, 이 경우 조용히 끝난다). 이어서 30초마다 `GET /runs/gen-…` 로 확인하다가 끝나면 디스코드에 따로 알린다.
+매일 04:00 n8n 이 **별칭 실행 → 디스코드 알림**을 끝낸 뒤(별칭이 성공이든 실패든, 오늘은 이미 했다고 건너뛰든) 이어서 `POST /generate {"kind":"song_quiz","force":false}` 를 보낸다. 수동 실행 트리거도 같은 사슬로 이어져 생성을 `force:false` 로 부른다. 그날 아직 생성하지 않았다면 수동 실행만으로 **실제 초안이 만들어진다**. 별칭 실행과 생성은 **동시에 돌지 않는다**(둘 중 하나라도 돌고 있으면 409, 이 경우 조용히 끝난다). 이어서 30초마다 `GET /runs/gen-…` 로 확인하다가 끝나면 디스코드에 따로 알린다.
 
 한 번의 생성(`generate/run.py`):
 
@@ -344,6 +344,7 @@ python -m alias_pipeline.generate enable song_quiz    # 자동 공개 켜기
 | `topics_failed` | 주제 3개가 모두 곡 수·근거·영상에서 탈락 | 알림 오류와 `report.md` 의 단계별 탈락(songlist·evidence·video·overlap·assemble·submit)을 본다. 며칠 이어지면 `generate measure` 로 어느 단계가 막는지 본다 |
 | `already_today` | 오늘 이미 성공 | 정상. 또 만들고 싶으면 `generate run --force` 또는 n8n 수동 실행(수동 실행은 별칭만 강제하므로 생성은 `generate run --force`) |
 | 409 | 별칭 실행이나 다른 생성이 돌고 있음 | 정상. 조용히 끝난다 |
+| 서비스가 생성 도중 죽음 | PC 종료·강제 종료 | 생성은 진행 기록을 남기지 않아 그 실행은 기록 없이 사라진다. 다음 실행이 다시 시도한다 |
 
 n8n 워크플로 JSON 을 바꿔 다시 import 한 뒤에는 **첫 시작 트리거가 돌지 않는다**. 4장의 "n8n 재시작 절차"를 따르고, 두 번째 시작에서 정상으로 도는지(90초 뒤 서비스 로그)를 확인한다. 서비스 코드를 바꾼 경우는 서비스를 재시작해야 `/generate` 가 생긴다(실행 중이 아닐 때).
 

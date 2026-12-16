@@ -61,3 +61,7 @@ def test_no_webhook_or_token_literals():
     assert not re.search(r"discord(app)?\.com/api/webhooks", text, re.I)
     assert not re.search(r"Bearer\s+(?!\{\{)\S", text)
     assert not re.search(r"[A-Za-z0-9_\-]{32,}", re.sub(r"[0-9a-f]{8}-[0-9a-f-]{27}", "", text.replace("a1000000", "")))
+
+
+def test_alias_discord_node_continues_on_error_so_generation_still_starts():
+    assert names["디스코드 알림"].get("onError") == "continueRegularOutput"
