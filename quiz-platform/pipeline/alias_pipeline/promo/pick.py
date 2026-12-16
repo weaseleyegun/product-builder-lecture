@@ -210,6 +210,20 @@ def _b_order(songs: list[dict], table: dict, prefer_quiz_id: str | None, rng: ra
     return sorted(mixed, key=rank)
 
 
+def _advance(offsets: list[int]) -> int:
+    """다음 날 순번이 오늘 순번에서 몇 칸 갈지. 같은 형식이 이틀 연속 첫 자리에 오지 않게 한다.
+    - 건너뛴 형식 없이 2개(0, 1칸): 평소처럼 2칸.
+    - 건너뛴 형식이 있었으면 오늘 두 번째 형식에서 시작한다(오늘 만들 수 있었고 첫 자리와 다르다).
+    - 1개만 만들었으면 그다음 칸, 하나도 못 만들었으면 2칸."""
+    if offsets == list(range(A_PER_DAY)):
+        return A_PER_DAY
+    if len(offsets) >= 2:
+        return offsets[-1]
+    if offsets:
+        return offsets[0] + 1
+    return A_PER_DAY
+
+
 def pick_pack(pool: list[dict], st: PromoState, today: date, suspects: set[str], deny: set[str],
               emoji_table: list[dict], prefer_quiz_id: str | None) -> PackPlan:
     rng = random.Random(today.toordinal())
@@ -221,6 +235,7 @@ def pick_pack(pool: list[dict], st: PromoState, today: date, suspects: set[str],
 
     # A: 순번에서 시작해 형식을 돌며 만들 수 있는 것 2개
     a: list[AItem] = []
+    offsets: list[int] = []  # 만든 형식이 순번에서 몇 칸 뒤였는지
     for i in range(len(A_FORMATS)):
         if len(a) == A_PER_DAY:
             break
@@ -229,6 +244,7 @@ def pick_pack(pool: list[dict], st: PromoState, today: date, suspects: set[str],
         got = pack.take(cands, _a_maker(fmt, table), A_QUESTIONS, one_quiz_ok=(fmt == "year"))
         if got:
             a.append(AItem(format=fmt, questions=got))
+            offsets.append(i)
         else:
             short.append(f"A {fmt}: 쓸 수 있는 문제가 {A_QUESTIONS}개 미만이라 건너뜀")
     if len(a) < A_PER_DAY:
@@ -263,4 +279,4 @@ def pick_pack(pool: list[dict], st: PromoState, today: date, suspects: set[str],
         short.append(f"커뮤니티 {ref}: 쓸 수 있는 문제가 {CM_QUESTIONS}개 미만")
 
     return PackPlan(a=a, b=b, cm=cm, short=short,
-                    next_a=st.next_a + A_PER_DAY, next_cm=st.next_cm + 1)
+                    next_a=st.next_a + _advance(offsets), next_cm=st.next_cm + 1)

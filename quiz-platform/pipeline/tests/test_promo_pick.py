@@ -117,6 +117,17 @@ def test_pick_rotates_a_formats_and_advances_two():
     assert plan0.short == []
 
 
+def test_lead_format_differs_next_day_when_formats_were_skipped():
+    # 노래 문제가 없어 emoji·chosung 을 못 만드는 날: 첫날은 mosaic 이 첫 자리
+    pool = [photo(f"p{i}", f"qp{i}") for i in range(12)] + [year(f"y{i}", f"qy{i}", title=f"곡{i}") for i in range(12)]
+    day1 = pick_pack(pool, PromoState(next_a=0), TODAY, set(), set(), TABLE, None)
+    assert [i.format for i in day1.a] == ["mosaic", "year"]
+    used = {q["question_id"]: TODAY.isoformat() for i in day1.a for q in i.questions}
+    day2 = pick_pack(pool, PromoState(next_a=day1.next_a, used=used), TODAY + timedelta(days=1),
+                     set(), set(), TABLE, None)
+    assert day2.a and day2.a[0].format != day1.a[0].format
+
+
 def test_pick_skips_exhausted_format_and_notes_short():
     used = {f"e{i}": (TODAY - timedelta(days=3)).isoformat() for i in range(len(EMOJI_SONGS))}
     plan = pick_pack(big_pool(), PromoState(next_a=0, used=used), TODAY, set(), set(), TABLE, None)
@@ -262,6 +273,11 @@ def test_emoji_table_and_deny_list_are_well_formed():
         assert norm(row["title"]) not in norm(e)
         keys.add((norm(row["artist"]), norm(row["title"])))
     assert len(keys) == len(table)
+    emojis = [row["emoji"] for row in table]
+    assert len(set(emojis)) == len(emojis)  # 같은 문제에 정답이 둘이면 안 된다
+    for i, x in enumerate(emojis):  # 거의 같은 것도 안 된다(이모지 2개 이상 겹침)
+        for y in emojis[i + 1:]:
+            assert len(set(x) & set(y)) < 2, (x, y)
     deny = load_deny(CONTENT / "deny_artists.json")
     assert deny and all(isinstance(d, str) and d.strip() for d in deny)
     assert not {k[0] for k in keys} & {norm(d) for d in deny}
