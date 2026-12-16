@@ -5,7 +5,7 @@ import pytest
 
 from alias_pipeline.cli import ping_command
 from alias_pipeline.llm.base import LLMFormatError, LLMUnavailable
-from alias_pipeline.llm.gemini import GeminiClient
+from alias_pipeline.llm.gemini import BUSY_WAITS, THINKING_HEADROOM, GeminiClient
 from alias_pipeline.llm.ollama import OllamaClient
 from alias_pipeline.models import CallMetrics
 
@@ -132,3 +132,107 @@ def test_ollama_caps_the_answer_length():
 
     OllamaClient("m", transport=httpx.MockTransport(handler)).chat_json("s", "u")
     assert seen[0]["options"]["num_predict"] == 2048
+
+
+def test_ollama_answer_budget_can_be_set_per_call():
+    seen = []
+
+    def handler(req):
+        seen.append(json.loads(req.content))
+        return httpx.Response(200, json={"message": {"content": "{}"}})
+
+    c = OllamaClient("m", transport=httpx.MockTransport(handler))
+    c.chat_json("s", "u", None, max_tokens=1024)
+    c.chat_json("s", "u")
+    assert [b["options"]["num_predict"] for b in seen] == [1024, 2048]
+
+
+def test_gemini_answer_budget_is_sent_only_when_given():
+    # 생각(thinking) 토큰도 maxOutputTokens 에 들어가므로, 답 예산에 생각 몫(THINKING_HEADROOM)을 더해 보낸다.
+    seen = []
+
+    def handler(req):
+        seen.append(json.loads(req.content))
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "{}"}]}}]})
+
+    c = GeminiClient("g", api_key="k", transport=httpx.MockTransport(handler))
+    c.chat_json("s", "u", None, max_tokens=1024)
+    c.chat_json("s", "u")
+    assert seen[0]["generationConfig"]["maxOutputTokens"] == 1024 + THINKING_HEADROOM
+    assert "maxOutputTokens" not in seen[1]["generationConfig"]
+
+
+def test_gemini_retries_busy_and_timeouts_then_succeeds():
+    calls, slept = [], []
+
+    def handler(req):
+        calls.append(1)
+        if len(calls) == 1:
+            return httpx.Response(503, json={"error": {"message": "high demand"}})
+        if len(calls) == 2:
+            raise httpx.ReadTimeout("slow", request=req)
+        if len(calls) == 3:
+            return httpx.Response(429, json={})
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": '{"ok": 1}'}]}}]})
+
+    c = GeminiClient("g", api_key="k", transport=httpx.MockTransport(handler), sleep=slept.append)
+    data, _ = c.chat_json("s", "u")
+    assert data == {"ok": 1} and len(calls) == 4
+    assert slept == list(BUSY_WAITS[:3])
+
+
+def test_gemini_gives_up_after_busy_waits_and_never_retries_bad_request():
+    slept = []
+    c = GeminiClient("g", api_key="k", sleep=slept.append,
+                     transport=httpx.MockTransport(lambda req: httpx.Response(503, json={})))
+    with pytest.raises(LLMUnavailable):
+        c.chat_json("s", "u")
+    assert slept == list(BUSY_WAITS)
+
+    calls = []
+    c = GeminiClient("g", api_key="k", sleep=slept.append,
+                     transport=httpx.MockTransport(lambda req: calls.append(1) or httpx.Response(400, json={})))
+    with pytest.raises(LLMUnavailable):
+        c.chat_json("s", "u")
+    assert len(calls) == 1
+
+
+_DAILY = {"error": {"code": 429, "details": [{"violations": [
+    {"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}]}}
+_OK = {"candidates": [{"content": {"parts": [{"text": '{"ok": 1}'}]}}]}
+
+
+def test_gemini_daily_quota_moves_to_next_model_without_waiting():
+    paths, slept = [], []
+
+    def handler(req):
+        paths.append(req.url.path)
+        return httpx.Response(429, json=_DAILY) if "/models/A:" in req.url.path else httpx.Response(200, json=_OK)
+
+    c = GeminiClient("A", api_key="k", fallback_models=("B",), transport=httpx.MockTransport(handler),
+                     sleep=slept.append)
+    assert c.chat_json("s", "u")[0] == {"ok": 1}
+    assert c.chat_json("s", "u")[0] == {"ok": 1}
+    assert slept == [] and c.model == "B"
+    assert ["/models/A:" in p for p in paths] == [True, False, False]  # 한 번 넘어가면 그 뒤로는 B 만 부른다
+
+
+def test_gemini_daily_quota_on_last_model_fails_at_once():
+    calls, slept = [], []
+    c = GeminiClient("A", api_key="k", sleep=slept.append,
+                     transport=httpx.MockTransport(lambda req: calls.append(1) or httpx.Response(429, json=_DAILY)))
+    with pytest.raises(LLMUnavailable, match="daily quota"):
+        c.chat_json("s", "u")
+    assert len(calls) == 1 and slept == []
+
+
+def test_gemini_model_still_busy_after_waits_moves_to_next_model():
+    slept = []
+
+    def handler(req):
+        return httpx.Response(503, json={}) if "/models/A:" in req.url.path else httpx.Response(200, json=_OK)
+
+    c = GeminiClient("A", api_key="k", fallback_models=("B",), transport=httpx.MockTransport(handler),
+                     sleep=slept.append)
+    assert c.chat_json("s", "u")[0] == {"ok": 1}
+    assert c.model == "B" and slept == list(BUSY_WAITS)

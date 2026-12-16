@@ -38,8 +38,16 @@ def main() -> int:
     def runner(run_id, max_songs, progress):
         return run_auto(LocalDeps(REPO, log=print), runs_dir=RUNS_DIR, run_id=run_id, max_songs=max_songs, progress=progress)
 
+    from ..generate.deps import LocalGenDeps
+    from ..generate.run import run_generate
+
+    gen_deps = LocalGenDeps(REPO, log=print)
+
+    def generator(run_id, kind, force, progress):
+        return run_generate(gen_deps, runs_dir=RUNS_DIR, run_id=run_id, kind=kind, force=force, progress=progress)
+
     app = create_app(token=token, runner=runner, runs_dir=RUNS_DIR, ollama_ok=ollama_ok,
-                     ollama_wait=OLLAMA_WAIT_S)
+                     ollama_wait=OLLAMA_WAIT_S, generator=generator, scrub=gen_deps.scrub)
     uvicorn.run(app, host=HOST, port=PORT, log_level="info")
     return 0
 

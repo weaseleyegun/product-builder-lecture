@@ -16,7 +16,10 @@ class LLMUnavailable(Exception):
 class LLMClient(Protocol):
     name: str
 
-    def chat_json(self, system: str, user: str, schema: dict | None = None) -> tuple[dict, CallMetrics]: ...
+    def chat_json(self, system: str, user: str, schema: dict | None = None,
+                  max_tokens: int | None = None) -> tuple[dict, CallMetrics]:
+        """max_tokens: 답 길이 상한(토큰). None 이면 클라이언트 기본값."""
+        ...
 
 
 _FENCE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.DOTALL | re.IGNORECASE)

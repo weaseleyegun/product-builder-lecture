@@ -2,9 +2,12 @@
 import json
 import sys
 from collections import Counter
+from datetime import datetime
 from pathlib import Path
 
 from .audit import SUSPECT, load_audit_state
+from ..generate.state import STREAK_NEEDED, load_config, pending_count, streak
+from ..generate.state import load_state as load_gen_state
 from .state import load_state
 
 RECENT = 14
@@ -31,7 +34,43 @@ def _read_runs(path: Path) -> list[dict]:
     return out
 
 
-def build_report(runs: list[dict], *, songs_done: int, songs_total: int | None, open_suspects: int, dead_open: int) -> str:
+def build_gen_section(gen_runs: list[dict], state, config: dict, now: datetime, kind: str = "song_quiz") -> list[str]:
+    """P5 생성 섹션. 생성 기록도 상태도 없으면 빈 목록(섹션 없음)."""
+    if not gen_runs and not state.entries:
+        return []
+    L = ["## 생성", ""]
+    if gen_runs:
+        L += ["| 날짜 | 실행 | 상태 | 제목 | 곡 | 기계 판정 | 사유 |", "|---|---|---|---|---|---|---|"]
+        for r in reversed(gen_runs[-3:]):
+            ok = {True: "ok", False: "검토"}.get(r.get("machine_ok"), "-")
+            why = r.get("reason") or (r.get("error") or "")[:60] or "-"
+            L.append(f"| {str(r.get('started_at') or '')[:16]} | {r.get('run_id', '?')} | {r.get('status', '?')} "
+                     f"| {r.get('title') or '-'} | {_n(r, 'songs')} | {ok} | {why} |")
+        L.append("")
+    drops = Counter(a.get("stage_failed") for r in gen_runs[-RECENT:] for a in r.get("attempts") or [] if a.get("stage_failed"))
+    L.append("- 단계별 탈락(최근 %d회 합계): %s" % (min(RECENT, len(gen_runs)), ", ".join(f"{k} {v}" for k, v in sorted(drops.items())) or "없음"))
+    mine = [e for e in state.entries if e.kind == kind]
+    ok_n = sum(1 for e in mine if e.machine_ok)
+    L.append(f"- 기계 판정 ok 비율: {'-' if not mine else f'{round(100 * ok_n / len(mine))}%'} ({ok_n}/{len(mine)})")
+    out = Counter(e.outcome for e in mine)
+    L.append("- 사람 결과: " + ", ".join(f"{o} {out.get(o, 0)}" for o in ("as_is", "edited", "rejected", "pending")))
+    on = config.get("auto_publish", {}).get(kind) is True
+    L.append(f"- 노래 퀴즈 연속 통과: {streak(state, kind, now)} / {STREAK_NEEDED} · 대기 {pending_count(state, kind)} · 자동 공개 {'ON' if on else 'OFF'}")
+    # 사람이 봐야 하는 것: 최근 실행에서 못 내린 퀴즈, 내린 퀴즈, 스위치가 꺼진 이유
+    for r in gen_runs[-RECENT:]:
+        rid = r.get("run_id", "?")
+        if r.get("unpublish_failed"):
+            L.append(f"- ⚠ {rid} 내리지 못한 퀴즈: {', '.join(r['unpublish_failed'])} (관리자 화면에서 직접 비공개로)")
+        if r.get("unpublished"):
+            L.append(f"- {rid} 점검 의심으로 내린 퀴즈: {', '.join(r['unpublished'])}")
+        if r.get("switch_disabled"):
+            L.append(f"- ⚠ {rid} 자동 공개 꺼짐: {r['switch_disabled']}")
+    L.append("")
+    return L
+
+
+def build_report(runs: list[dict], *, songs_done: int, songs_total: int | None, open_suspects: int, dead_open: int,
+                 gen: list[str] | None = None) -> str:
     L = ["# 별칭 자동 실행 리포트", ""]
     remaining = "알 수 없음" if songs_total is None else str(max(songs_total - songs_done, 0))
     total_txt = "알 수 없음" if songs_total is None else str(songs_total)
@@ -60,7 +99,9 @@ def build_report(runs: list[dict], *, songs_done: int, songs_total: int | None, 
     kept = sum(_n(r, "audit_new_suspects") - _n(r, "audit_dead") for r in runs)  # 새 의심 중 different·unsure
     ratio = "-" if cleared + kept == 0 else f"{round(100 * cleared / (cleared + kept))}%"
     L += ["## 점검", "", f"- 열린 의심: {open_suspects}", f"- 영상 없음(열린 것 중): {dead_open}",
-          f"- LLM 이 걸러낸 오탐 비율(근사): {ratio}", "", f"지표 뜻은 {GUIDE}", ""]
+          f"- LLM 이 걸러낸 오탐 비율(근사): {ratio}", ""]
+    L += gen or []
+    L += [f"지표 뜻은 {GUIDE}", ""]
     return "\n".join(L)
 
 
@@ -79,8 +120,13 @@ def write_report(runs_dir: Path, targets_path: Path | None) -> Path:
     audit = load_audit_state(auto / "audit_state.json")
     suspects = [r for qid, r in audit.items()
                 if r.get("verdict") in SUSPECT and (live_ids is None or qid in live_ids)]
+    try:   # 생성 섹션이 깨져도 별칭 리포트는 쓴다
+        gen = build_gen_section(_read_runs(auto / "gen_runs.jsonl"), load_gen_state(auto / "generate_state.json"),
+                                load_config(auto / "generate_config.json"), datetime.now())
+    except Exception as e:  # noqa: BLE001 — 깨진 생성 기록 한 줄이 별칭 리포트를 막으면 안 된다
+        gen = ["## 생성", "", f"생성 섹션 읽기 실패: {type(e).__name__}", ""]
     md = build_report(runs, songs_done=len(load_state(auto / "state.json")), songs_total=total,
-                      open_suspects=len(suspects), dead_open=sum(1 for r in suspects if r.get("verdict") == "dead"))
+                      open_suspects=len(suspects), dead_open=sum(1 for r in suspects if r.get("verdict") == "dead"), gen=gen)
     out = auto / "report.md"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(md, encoding="utf-8")
