@@ -6,9 +6,9 @@ import { makeFake } from './helpers.js';
 const ENV = { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_ANON_KEY: 'anon', ADMIN_EMAIL: 'agent@quizrank.com' };
 const NOW = new Date('2026-12-17T03:00:00Z');   // KST 2026-12-17 12:00
 
-function run({ rows = [], anon = {}, token = 'tok' } = {}) {
+function run({ rows = [], anon = {}, token = 'tok', sliceRange = false } = {}) {
     const a = makeFake(anon);
-    const d = makeFake({ rows: { play_events: rows } });
+    const d = makeFake({ rows: { play_events: rows }, sliceRange });
     const request = new Request('https://api.test/api/admin/stats/ref', { headers: token ? { Authorization: `Bearer ${token}` } : {} });
     return handleAdminRefStats(request, a.client, ENV, { makeClient: () => d.client, now: () => NOW }).then((res) => ({ res, db: d }));
 }
@@ -49,4 +49,18 @@ test('null ref is reported as (none)', async () => {
     const { res } = await run({ rows: [{ ref: null, day: '2026-12-17', session_hash: 's1' }, { ref: null, day: '2026-12-16', session_hash: 's2' }] });
     const body = await res.json();
     assert.deepStrictEqual(body.rows, [{ ref: '(none)', plays7: 2, sessions7: 2, plays28: 2, sessions28: 2 }]);
+});
+
+test('paging order is total over the primary key', async () => {
+    const { db } = await run({ rows: [{ ref: 'yt_a', day: '2026-12-17', session_hash: 's1' }] });
+    const orders = db.log.filter((l) => l.startsWith('play_events.order:')).map((l) => l.split(':')[1]);
+    assert.deepStrictEqual(orders, ['day', 'content_type', 'content_id', 'session_hash']);
+});
+
+test('ref stats reads across more than one page', async () => {
+    const rows = Array.from({ length: 2500 }, (_, i) => ({ ref: 'yt_a', day: '2026-12-17', session_hash: 's' + i }));
+    const { res, db } = await run({ rows, sliceRange: true });
+    const body = await res.json();
+    assert.deepStrictEqual(body.rows, [{ ref: 'yt_a', plays7: 2500, sessions7: 2500, plays28: 2500, sessions28: 2500 }]);
+    assert.strictEqual(db.log.filter((l) => l.startsWith('play_events.range:')).length, 3);
 });

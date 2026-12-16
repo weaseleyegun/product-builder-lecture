@@ -8,7 +8,7 @@ import { createClient } from '@supabase/supabase-js';
 import { jsonResponse, errorResponse } from '../helpers/cors.js';
 import { authenticateAdmin } from './admin_auth.js';
 
-const PAGE = 1000;       // PostgREST 기본 max_rows
+const PAGE = 1000;       // PostgREST 기본 max_rows (페이징 순서는 기본키 전체로 고정한다)
 const MAX_PAGES = 100;
 
 // KST(Asia/Seoul) 기준 오늘 날짜 'YYYY-MM-DD'
@@ -39,7 +39,8 @@ export async function handleAdminRefStats(request, supabase, env, deps = {}) {
     const groups = new Map();
     for (let page = 0; page < MAX_PAGES; page++) {
         const { data, error } = await db.from('play_events').select('ref, day, session_hash')
-            .gte('day', from28).order('day').range(page * PAGE, page * PAGE + PAGE - 1);
+            .gte('day', from28).order('day').order('content_type').order('content_id').order('session_hash')
+            .range(page * PAGE, page * PAGE + PAGE - 1);
         if (error) return errorResponse(error.message, 500);
         const rows = data || [];
         for (const r of rows) {
