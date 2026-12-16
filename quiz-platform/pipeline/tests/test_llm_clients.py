@@ -5,7 +5,7 @@ import pytest
 
 from alias_pipeline.cli import ping_command
 from alias_pipeline.llm.base import LLMFormatError, LLMUnavailable
-from alias_pipeline.llm.gemini import THINKING_HEADROOM, GeminiClient
+from alias_pipeline.llm.gemini import BUSY_WAITS, THINKING_HEADROOM, GeminiClient
 from alias_pipeline.llm.ollama import OllamaClient
 from alias_pipeline.models import CallMetrics
 
@@ -160,3 +160,38 @@ def test_gemini_answer_budget_is_sent_only_when_given():
     c.chat_json("s", "u")
     assert seen[0]["generationConfig"]["maxOutputTokens"] == 1024 + THINKING_HEADROOM
     assert "maxOutputTokens" not in seen[1]["generationConfig"]
+
+
+def test_gemini_retries_busy_and_timeouts_then_succeeds():
+    calls, slept = [], []
+
+    def handler(req):
+        calls.append(1)
+        if len(calls) == 1:
+            return httpx.Response(503, json={"error": {"message": "high demand"}})
+        if len(calls) == 2:
+            raise httpx.ReadTimeout("slow", request=req)
+        if len(calls) == 3:
+            return httpx.Response(429, json={})
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": '{"ok": 1}'}]}}]})
+
+    c = GeminiClient("g", api_key="k", transport=httpx.MockTransport(handler), sleep=slept.append)
+    data, _ = c.chat_json("s", "u")
+    assert data == {"ok": 1} and len(calls) == 4
+    assert slept == list(BUSY_WAITS[:3])
+
+
+def test_gemini_gives_up_after_busy_waits_and_never_retries_bad_request():
+    slept = []
+    c = GeminiClient("g", api_key="k", sleep=slept.append,
+                     transport=httpx.MockTransport(lambda req: httpx.Response(503, json={})))
+    with pytest.raises(LLMUnavailable):
+        c.chat_json("s", "u")
+    assert slept == list(BUSY_WAITS)
+
+    calls = []
+    c = GeminiClient("g", api_key="k", sleep=slept.append,
+                     transport=httpx.MockTransport(lambda req: calls.append(1) or httpx.Response(400, json={})))
+    with pytest.raises(LLMUnavailable):
+        c.chat_json("s", "u")
+    assert len(calls) == 1
