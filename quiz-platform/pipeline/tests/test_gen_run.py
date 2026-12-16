@@ -66,9 +66,11 @@ def q(i, vid=None):
 
 class FakeDeps:
     def __init__(self, tmp: Path, llm: FakeLLM, *, channel=lambda a, t: "SMTOWN", ok=lambda a, t: True,
-                 submit=None, statuses=None, valid=True, now=NOW):
+                 submit=None, statuses=None, valid=True, now=NOW, unpublish_ok=True):
         self.tmp, self._llm, self.channel, self.ok = tmp, llm, channel, ok
+        # submit: 결과 하나(매번 같음) 또는 목록(호출마다 차례로)
         self.submit = submit or {"status": "created", "id": "quiz-new", "http": 201}
+        self.unpublish_ok = unpublish_ok
         self.statuses = statuses or {}
         self.valid, self._now = valid, now
         self.calls: list[tuple[str, object]] = []
@@ -76,6 +78,9 @@ class FakeDeps:
 
     def now(self):
         return self._now
+
+    def scrub(self, text):
+        return text.replace("hunter22", "***")
 
     def llm(self):
         return self._llm
@@ -105,7 +110,7 @@ class FakeDeps:
                                              for s in payload["songs"]]}
             return {"draft": self.last_draft, "valid": self.valid, "errors": [] if self.valid else ["bad"]}
         if cmd == "submit":
-            out = dict(self.submit)
+            out = dict(self.submit.pop(0) if isinstance(self.submit, list) else self.submit)
             if out["status"] == "created" and payload["publish"]:
                 out["published"] = True
             return out
@@ -120,7 +125,7 @@ class FakeDeps:
                     rows.append({"id": i, "found": True, "status": "draft", "hidden_reason": None, "questions": qs})
             return rows
         if cmd == "unpublish":
-            return {"ok": True, "http": 200}
+            return {"ok": self.unpublish_ok, "http": 200 if self.unpublish_ok else 409}
         raise AssertionError(cmd)
 
 
@@ -330,14 +335,43 @@ def test_audit_suspect_unpublishes_auto_published_quiz(tmp_path, one_topic):
     assert s.reason == "already_today"
 
 
-def test_audit_net_is_off_when_switch_off(tmp_path):
+def test_audit_net_runs_even_when_switch_off(tmp_path):
+    set_switch(tmp_path, False)
     mark_today_done(tmp_path)
     seed_state(tmp_path, [entry("A", auto=True, outcome="as_is", snap=[q(1, "va")])])
     statuses = {"A": {"id": "A", "found": True, "status": "published", "hidden_reason": None, "questions": [dict(q(1, "va"), id="qa1")]}}
     _audit(tmp_path, {"qa1": {"verdict": "different"}})
     d = FakeDeps(tmp_path, FakeLLM(songs(30)), statuses=statuses)
     s = run(d, tmp_path)
-    assert not d.cmds("unpublish") and s.unpublished == []
+    assert d.cmds("unpublish") == [{"id": "A", "reason": "audit"}] and s.unpublished == ["A"]
+
+
+def test_failed_unpublish_is_reported(tmp_path):
+    mark_today_done(tmp_path)
+    seed_state(tmp_path, [entry("A", auto=True, outcome="as_is", snap=[q(1, "va")])])
+    statuses = {"A": {"id": "A", "found": True, "status": "published", "hidden_reason": None, "questions": [dict(q(1, "va"), id="qa1")]}}
+    _audit(tmp_path, {"qa1": {"verdict": "different"}})
+    s = run(FakeDeps(tmp_path, FakeLLM(songs(30)), statuses=statuses, unpublish_ok=False), tmp_path)
+    assert s.unpublished == [] and s.unpublish_failed == ["A"]
+    assert (s.status, s.reason) == ("skipped", "already_today")
+    assert gen_lines(tmp_path)[-1]["unpublish_failed"] == ["A"]
+
+
+def test_throwing_unpublish_is_reported_and_run_continues(tmp_path):
+    mark_today_done(tmp_path)
+    seed_state(tmp_path, [entry("A", auto=True, outcome="as_is", snap=[q(1, "va")])])
+    statuses = {"A": {"id": "A", "found": True, "status": "published", "hidden_reason": None, "questions": [dict(q(1, "va"), id="qa1")]}}
+    _audit(tmp_path, {"qa1": {"verdict": "dead"}})
+    d = FakeDeps(tmp_path, FakeLLM(songs(30)), statuses=statuses)
+    orig = d.node
+
+    def node(cmd, payload, out_dir):
+        if cmd == "unpublish":
+            raise StepFailed("unpublish", "exit 1")
+        return orig(cmd, payload, out_dir)
+    d.node = node
+    s = run(d, tmp_path)
+    assert s.unpublish_failed == ["A"] and s.reason == "already_today"
 
 
 def test_human_edit_of_auto_published_quiz_disables_switch(tmp_path):
@@ -352,6 +386,44 @@ def test_human_edit_of_auto_published_quiz_disables_switch(tmp_path):
     assert s.switch_disabled and "A" in s.switch_disabled
     assert state_of(tmp_path).entries[0].outcome == "edited"
     assert gen_lines(tmp_path)[-1]["switch_disabled"] == s.switch_disabled
+
+
+def test_disable_only_on_first_bad_transition_and_only_when_switch_on(tmp_path):
+    cfg = tmp_path / "runs" / "auto" / "generate_config.json"
+    hidden = {"id": "A", "found": True, "status": "hidden", "hidden_reason": "x", "questions": []}
+    # 이미 edited 였던 자동 공개 퀴즈가 rejected 로 바뀌어도 다시 끄지 않는다
+    set_switch(tmp_path, True)
+    mark_today_done(tmp_path)
+    seed_state(tmp_path, [entry("A", auto=True, outcome="edited")])
+    s = run(FakeDeps(tmp_path, FakeLLM(songs(30)), statuses={"A": hidden}), tmp_path)
+    assert s.switch_disabled is None and "disabled_log" not in load_config(cfg)
+    assert state_of(tmp_path).entries[0].outcome == "rejected"
+    # 스위치가 이미 꺼져 있으면 as_is → rejected 여도 기록하지 않는다
+    set_switch(tmp_path, False)
+    seed_state(tmp_path, [entry("A", auto=True, outcome="as_is")])
+    s = run(FakeDeps(tmp_path, FakeLLM(songs(30)), statuses={"A": hidden}), tmp_path)
+    assert s.switch_disabled is None and "disabled_log" not in load_config(cfg)
+
+
+def test_duplicate_submit_tries_next_topic(tmp_path, one_topic):
+    t2 = Topic(**{**sm_topic().model_dump(), "value": "SM", "title": "SM 노래 맞히기 2"})
+    t3 = Topic(**{**sm_topic().model_dump(), "title": "SM 노래 맞히기 3"})
+    one_topic(sm_topic(), t2, t3)
+    d = FakeDeps(tmp_path, FakeLLM(songs(30)), submit=[{"status": "duplicate", "http": 422},
+                                                        {"status": "error", "http": 500},
+                                                        {"status": "created", "id": "quiz-3", "http": 201}])
+    s = run(d, tmp_path)
+    assert s.status == "succeeded" and s.quiz_id == "quiz-3" and s.title == "SM 노래 맞히기 3"
+    assert [(a["stage_failed"], a["why"]) for a in s.attempts] == [("submit", "duplicate"), ("submit", "error HTTP 500"), (None, None)]
+    assert [e.title for e in state_of(tmp_path).entries] == ["SM 노래 맞히기 3"]
+
+
+def test_all_submits_duplicate_fails_with_reasons(tmp_path, one_topic):
+    one_topic(sm_topic(), Topic(**{**sm_topic().model_dump(), "title": "SM 노래 맞히기 2"}))
+    d = FakeDeps(tmp_path, FakeLLM(songs(30)), submit={"status": "duplicate", "http": 422})
+    s = run(d, tmp_path)
+    assert (s.status, s.reason) == ("failed", "topics_failed") and "duplicate" in s.error
+    assert s.quiz_id is None and s.machine_ok is None and state_of(tmp_path).entries == []
 
 
 def test_sync_fills_missing_snapshot_from_draft(tmp_path):

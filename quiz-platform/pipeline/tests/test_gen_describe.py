@@ -1,6 +1,6 @@
 import pytest
 
-from alias_pipeline.generate.describe import check_description, write_description
+from alias_pipeline.generate.describe import check_description, write_description, write_description_ex
 from alias_pipeline.generate.templates import Topic
 from alias_pipeline.llm.base import LLMFormatError, LLMUnavailable
 from alias_pipeline.models import CallMetrics
@@ -94,3 +94,12 @@ def test_template_passes_the_checker_for_numbers_and_superlatives():
     allowed = {"2015", "3"}
     problems = [p for p in check_description(out, allowed) if "길이" not in p]
     assert problems == []
+
+
+def test_write_description_ex_reports_whether_llm_text_was_used():
+    text = good_text()
+    assert write_description_ex(FakeLLM({"description": text}), topic(), SONGS, ARTISTS) == (text.strip(), True)
+    out, used = write_description_ex(FakeLLM({"description": good_text(" 역대 1위 곡이에요.")}), topic(), SONGS, ARTISTS)
+    assert used is False and out.startswith(topic().blurb)
+    assert write_description_ex(None, topic(), SONGS, ARTISTS)[1] is False
+    assert write_description_ex(FakeLLM(exc=LLMUnavailable("x")), topic(), SONGS, ARTISTS)[1] is False

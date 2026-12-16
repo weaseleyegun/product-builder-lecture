@@ -15,7 +15,7 @@ from ..auto.run import StepFailed
 from ..evidence.http import Http
 from ..llm.base import LLMClient, LLMFormatError, LLMUnavailable
 from ..text import norm
-from .describe import fallback_description, write_description
+from .describe import write_description_ex
 from .evidence import check_song
 from .songlist import propose_songs
 from .state import (GenEntry, classify_outcome, disable, load_config, load_state, pending_count, save_state,
@@ -35,6 +35,7 @@ class GenDeps(Protocol):
     def http(self) -> Http: ...
     def node(self, cmd: str, payload: Any, out_dir: Path) -> Any: ...
     def targets_path(self) -> Path: ...
+    def scrub(self, text: str) -> str: ...
 
 
 class GenSummary(BaseModel):
@@ -57,6 +58,7 @@ class GenSummary(BaseModel):
     pending: int = 0
     unpublished: list[str] = Field(default_factory=list)
     switch_disabled: str | None = None
+    unpublish_failed: list[str] = Field(default_factory=list)   # 내려야 하는데 못 내린 퀴즈(n8n 이 알린다)
     error: str | None = None
 
 
@@ -172,8 +174,7 @@ def _try_topic(deps: GenDeps, llm: LLMClient, http: Http, topic: Topic, index, t
         return None
 
     titles, artists = [p["title"] for p in chosen], [p["artist"] for p in chosen]
-    description = write_description(llm, topic, titles, artists)
-    desc_ok = description != fallback_description(topic, titles, artists)
+    description, desc_ok = write_description_ex(llm, topic, titles, artists)
     assembled = deps.node("assemble", {"title": topic.title, "blurb": topic.blurb, "description": description,
                                        "songs": [{"answer": f"{p['artist']} - {p['title']}", "id": p["video_id"], "dur": p["dur"]}
                                                  for p in chosen]}, topic_dir)
@@ -202,7 +203,7 @@ def run_generate(deps: GenDeps, *, runs_dir: Path, run_id: str, kind: str = "son
     state_path, config_path = auto_dir / "generate_state.json", auto_dir / "generate_config.json"
     log_path = auto_dir / "gen_runs.jsonl"
     run_dir = runs_dir / run_id
-    scrub = getattr(deps, "scrub", lambda t: t)
+    scrub = deps.scrub
     s = GenSummary(run_id=run_id, status="running", kind=kind, started_at=deps.now().isoformat(timespec="seconds"))
 
     def step(name: str) -> None:
@@ -226,25 +227,28 @@ def run_generate(deps: GenDeps, *, runs_dir: Path, run_id: str, kind: str = "son
             new = classify_outcome(e, row)
             if new != e.outcome:
                 old, e.outcome, e.outcome_at = e.outcome, new, deps.now().isoformat(timespec="seconds")
-                if e.auto_published and new in ("edited", "rejected"):
+                bad = ("edited", "rejected")
+                if (e.auto_published and new in bad and old not in bad
+                        and load_config(config_path).get("auto_publish", {}).get(e.kind) is True):
                     reason = f"자동 공개 퀴즈 {e.quiz_id} 가 {old} → {new}"
                     disable(config_path, e.kind, reason)
                     s.switch_disabled = reason
         save_state(state_path, state)
 
-        # 2. 안전망: 스위치가 켜져 있으면, 자동 공개한 퀴즈 중 점검 의심이 열린 문제가 있는 것을 내린다.
+        # 2. 안전망: 스위치 상태와 상관없이, 자동 공개한 퀴즈 중 점검 의심이 열린 문제가 있는 것을 내린다.
         step("safety")
-        if load_config(config_path).get("auto_publish", {}).get(kind) is True:
-            audit = load_audit_state(auto_dir / "audit_state.json")
-            open_ids = {qid for qid, r in audit.items() if r.get("verdict") in SUSPECT}
-            for e in state.entries:
-                row = rows.get(e.quiz_id) or {}
-                if e.kind != kind or not e.auto_published or row.get("status") != "published":
-                    continue
-                if {str(q.get("id")) for q in row.get("questions") or []} & open_ids:
-                    r = deps.node("unpublish", {"id": e.quiz_id, "reason": "audit"}, run_dir / "safety")
-                    if r.get("ok"):
-                        s.unpublished.append(e.quiz_id)
+        audit = load_audit_state(auto_dir / "audit_state.json")
+        open_ids = {qid for qid, r in audit.items() if r.get("verdict") in SUSPECT}
+        for e in state.entries:
+            row = rows.get(e.quiz_id) or {}
+            if e.kind != kind or not e.auto_published or row.get("status") != "published":
+                continue
+            if {str(q.get("id")) for q in row.get("questions") or []} & open_ids:
+                try:
+                    ok = bool(deps.node("unpublish", {"id": e.quiz_id, "reason": "audit"}, run_dir / "safety").get("ok"))
+                except Exception:  # noqa: BLE001 — 하나를 못 내려도 실행은 계속하고 unpublish_failed 로 알린다
+                    ok = False
+                (s.unpublished if ok else s.unpublish_failed).append(e.quiz_id)
 
         # 3. 건너뛰기
         step("skip")
@@ -267,38 +271,42 @@ def run_generate(deps: GenDeps, *, runs_dir: Path, run_id: str, kind: str = "son
             raise _Skip("skipped", "no_topic")
 
         llm = deps.llm()
-        built, topic = None, None
+        created = None
         for i, t in enumerate(topics[:MAX_TOPICS], 1):
             step(f"topic{i}")
             attempt = {"title": t.title, "stage_failed": None, "why": None,
                        "counts": {"proposed": 0, "evidence_ok": 0, "contradicted": 0, "none": 0, "video_ok": 0}}
             s.attempts.append(attempt)
             built = _try_topic(deps, llm, http, t, index, run_dir / str(i), attempt)
-            if built is not None:
-                topic = t
-                break
-        if built is None:
+            if built is None:
+                continue
+
+            # 5. 기계 판정
+            step("verdict")
+            machine_ok, machine_why = _machine_verdict(built)
+            _dump(run_dir / "draft.json", built["draft"])
+            _dump(run_dir / "verdict.json", {"topic": t.title, "machine_ok": machine_ok, "machine_why": machine_why,
+                                              "songs": [{"artist": p["artist"], "title": p["title"], "video_id": p["video_id"],
+                                                         "verdict": p["verdict"], "evidence": p["evidence"]} for p in built["chosen"]]})
+
+            # 6. 올리기: 대기열 가득은 그날 건너뛰기, 중복·오류는 다음 주제로
+            step("submit")
+            publish = load_config(config_path).get("auto_publish", {}).get(kind) is True and machine_ok
+            res = deps.node("submit", {"draft": built["draft"], "publish": publish}, run_dir / str(i))
+            if res.get("status") == "queue_full":
+                raise _Skip("skipped", "queue_full")
+            if res.get("status") != "created":
+                attempt["stage_failed"] = "submit"
+                attempt["why"] = str(res.get("status") or "error") + ("" if res.get("status") == "duplicate" else f" HTTP {res.get('http')}")
+                continue
+            created = (t, built, machine_ok, machine_why, publish, res)
+            break
+        if created is None:
             raise _Skip("failed", "topics_failed", "; ".join(f"{a['title']}: {a['stage_failed']} ({a['why']})" for a in s.attempts)[:500])
 
-        # 5. 기계 판정
-        step("verdict")
-        s.topic = topic.model_dump()
-        s.title = topic.title
+        topic, built, s.machine_ok, s.machine_why, publish, res = created
+        s.topic, s.title = topic.model_dump(), topic.title
         s.songs = len(built["draft"].get("questions") or [])
-        s.machine_ok, s.machine_why = _machine_verdict(built)
-        _dump(run_dir / "draft.json", built["draft"])
-        _dump(run_dir / "verdict.json", {"machine_ok": s.machine_ok, "machine_why": s.machine_why,
-                                          "songs": [{"artist": p["artist"], "title": p["title"], "video_id": p["video_id"],
-                                                     "verdict": p["verdict"], "evidence": p["evidence"]} for p in built["chosen"]]})
-
-        # 6. 올리기
-        step("submit")
-        publish = load_config(config_path).get("auto_publish", {}).get(kind) is True and s.machine_ok
-        res = deps.node("submit", {"draft": built["draft"], "publish": publish}, run_dir)
-        if res.get("status") == "queue_full":
-            raise _Skip("skipped", "queue_full")
-        if res.get("status") != "created":
-            raise _Skip("failed", str(res.get("status") or "submit_error"), f"submit HTTP {res.get('http')}")
         s.quiz_id, s.published = str(res["id"]), bool(publish and res.get("published"))
         entry = GenEntry(quiz_id=s.quiz_id, kind=kind, title=topic.title, created_at=deps.now().isoformat(timespec="seconds"),
                          machine_ok=s.machine_ok, machine_why=s.machine_why, auto_published=s.published,
