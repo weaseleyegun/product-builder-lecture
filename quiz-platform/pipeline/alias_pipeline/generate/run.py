@@ -112,23 +112,19 @@ def _pick(passing: list[dict]) -> list[dict]:
     return [passing[i] for i in sorted(ranked)]
 
 
-def _try_topic(deps: GenDeps, llm: LLMClient, http: Http, topic: Topic, index, topic_dir: Path, attempt: dict) -> dict | None:
-    """한 주제로 조립까지. 실패하면 attempt 에 단계·이유를 적고 None. LLMUnavailable·StepFailed 는 위로 올린다."""
-    counts = attempt["counts"]
-
-    def fail(stage: str, why: str) -> None:
-        attempt["stage_failed"], attempt["why"] = stage, why
-
+def screen_topic(deps: GenDeps, llm: LLMClient, http: Http, topic: Topic, topic_dir: Path, counts: dict,
+                 gate: bool = True) -> tuple[list[dict], tuple[str, str] | None]:
+    """곡 목록 → 근거 1차 → 영상 찾기 → 근거 2차. (통과한 곡들, 실패(단계, 이유) 또는 None).
+    gate=True 면 후보·근거·영상 통과가 QUIZ_SONGS 미만일 때 거기서 멈춘다(실행용). gate=False 면 끝까지 센다(측정용).
+    LLMUnavailable·StepFailed 는 위로 올린다."""
     try:
         cands = propose_songs(llm, topic, set(), n=PROPOSE_N)
     except LLMFormatError as e:
-        fail("songlist", f"LLM 형식 오류: {e}"[:200])
-        return None
+        return [], ("songlist", f"LLM 형식 오류: {e}"[:200])
     counts["proposed"] = len(cands)
     _dump(topic_dir.parent / f"candidates-{topic_dir.name}.json", [c.model_dump() for c in cands])
-    if len(cands) < QUIZ_SONGS:
-        fail("songlist", f"후보 {len(cands)}곡 < {QUIZ_SONGS}")
-        return None
+    if gate and len(cands) < QUIZ_SONGS:
+        return [], ("songlist", f"후보 {len(cands)}곡 < {QUIZ_SONGS}")
 
     # 근거 1차: 후보만으로(채널·공개일 없이) 대조해 모순 곡은 영상 찾기 전에 버린다.
     evidence: list[dict] = []
@@ -141,12 +137,11 @@ def _try_topic(deps: GenDeps, llm: LLMClient, http: Http, topic: Topic, index, t
         else:
             kept.append(c)
     counts["evidence_ok"] = len(kept)
-    if len(kept) < QUIZ_SONGS:
+    if gate and len(kept) < QUIZ_SONGS:
         _dump(topic_dir.parent / f"evidence-{topic_dir.name}.json", evidence)
-        fail("evidence", f"근거 대조 뒤 {len(kept)}곡 < {QUIZ_SONGS}")
-        return None
+        return [], ("evidence", f"근거 대조 뒤 {len(kept)}곡 < {QUIZ_SONGS}")
 
-    rows = deps.node("resolve", [{"artist": c.artist, "title": c.title} for c in kept], topic_dir)
+    rows = deps.node("resolve", [{"artist": c.artist, "title": c.title} for c in kept], topic_dir) if kept else []
     _dump(topic_dir.parent / f"resolve-{topic_dir.name}.json", rows)
     ok_rows = [r for r in rows if r.get("ok")]
     counts["video_ok"] = len(ok_rows)
@@ -163,8 +158,19 @@ def _try_topic(deps: GenDeps, llm: LLMClient, http: Http, topic: Topic, index, t
             passing.append({**r, "verdict": verdict, "evidence": why})
     counts["none"] = sum(1 for p in passing if p["verdict"] == "none")
     _dump(topic_dir.parent / f"evidence-{topic_dir.name}.json", evidence)
-    if len(passing) < QUIZ_SONGS:
-        fail("video", f"영상·근거 통과 {len(passing)}곡 < {QUIZ_SONGS}")
+    if gate and len(passing) < QUIZ_SONGS:
+        return passing, ("video", f"영상·근거 통과 {len(passing)}곡 < {QUIZ_SONGS}")
+    return passing, None
+
+
+def _try_topic(deps: GenDeps, llm: LLMClient, http: Http, topic: Topic, index, topic_dir: Path, attempt: dict) -> dict | None:
+    """한 주제로 조립까지. 실패하면 attempt 에 단계·이유를 적고 None. LLMUnavailable·StepFailed 는 위로 올린다."""
+    def fail(stage: str, why: str) -> None:
+        attempt["stage_failed"], attempt["why"] = stage, why
+
+    passing, failed = screen_topic(deps, llm, http, topic, topic_dir, attempt["counts"])
+    if failed:
+        fail(*failed)
         return None
 
     chosen = _pick(passing)
