@@ -5,7 +5,7 @@ import pytest
 
 from alias_pipeline.cli import ping_command
 from alias_pipeline.llm.base import LLMFormatError, LLMUnavailable
-from alias_pipeline.llm.gemini import GeminiClient
+from alias_pipeline.llm.gemini import THINKING_HEADROOM, GeminiClient
 from alias_pipeline.llm.ollama import OllamaClient
 from alias_pipeline.models import CallMetrics
 
@@ -148,6 +148,7 @@ def test_ollama_answer_budget_can_be_set_per_call():
 
 
 def test_gemini_answer_budget_is_sent_only_when_given():
+    # 생각(thinking) 토큰도 maxOutputTokens 에 들어가므로, 답 예산에 생각 몫(THINKING_HEADROOM)을 더해 보낸다.
     seen = []
 
     def handler(req):
@@ -157,5 +158,5 @@ def test_gemini_answer_budget_is_sent_only_when_given():
     c = GeminiClient("g", api_key="k", transport=httpx.MockTransport(handler))
     c.chat_json("s", "u", None, max_tokens=1024)
     c.chat_json("s", "u")
-    assert seen[0]["generationConfig"]["maxOutputTokens"] == 1024
+    assert seen[0]["generationConfig"]["maxOutputTokens"] == 1024 + THINKING_HEADROOM
     assert "maxOutputTokens" not in seen[1]["generationConfig"]

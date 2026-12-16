@@ -7,6 +7,9 @@ REPO = Path(__file__).resolve().parents[2]  # quiz-platform/
 
 OLLAMA_URL = "http://127.0.0.1:11434"  # 로컬 전용(127.0.0.1)
 DEFAULT_MODEL = "qwen3:8b"
+# 퀴즈 생성(P5)만 쓰는 Gemini 모델. 별칭 이름이라 Google 이 옛 모델을 내려도 그대로 돈다(2026-12-16 기준 gemini-3.8-flash).
+# 로컬 gemma3:4b 는 측정에서 곡-가수 짝을 자주 틀려 8개 주제 모두 30곡을 못 채웠다. 키가 없으면 Ollama 로 돌아간다.
+GEN_GEMINI_MODEL = "gemini-flash-latest"
 K_YT = 2             # HIGH 등급에 필요한 유튜브 한국어 제목 수
 MAX_ALIASES = 6      # 곡당 유지하는 별칭 상한
 MIN_HIGH_LEN = 4     # 정규화 길이가 이보다 짧은 별칭은 자동 적용(HIGH) 금지

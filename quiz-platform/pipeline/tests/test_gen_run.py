@@ -591,3 +591,30 @@ def test_attempt_counts_raw_and_dedupe_and_candidates_keep_raw_responses(tmp_pat
     art = json.loads((tmp_path / "runs" / "gen-20261216-050000" / "candidates-1.json").read_text(encoding="utf-8"))
     assert len(art["responses"]) == 2 and art["responses"][0] == {"songs": dup}
     assert len(art["candidates"]) == 35
+
+
+def test_gen_llm_uses_gemini_when_env_key_set_and_scrubs_it(monkeypatch, tmp_path):
+    from alias_pipeline.config import GEN_GEMINI_MODEL
+    from alias_pipeline.llm.gemini import GeminiClient
+    monkeypatch.setenv("GEMINI_API_KEY", "gk-env-12345")
+    deps = LocalGenDeps(tmp_path / "qp", secrets=[])
+    llm = deps.llm()
+    assert isinstance(llm, GeminiClient) and llm.model == GEN_GEMINI_MODEL
+    assert "gk-env-12345" not in deps.scrub("failed with gk-env-12345")
+
+
+def test_gen_llm_reads_key_from_repo_parent_env_file(monkeypatch, tmp_path):
+    from alias_pipeline.llm.gemini import GeminiClient
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    (tmp_path / "qp").mkdir()
+    (tmp_path / ".env").write_text('GEMINI_API_KEY="gk-file-12345"\n', encoding="utf-8")
+    deps = LocalGenDeps(tmp_path / "qp", secrets=[])
+    assert isinstance(deps.llm(), GeminiClient)
+    assert "gk-file-12345" not in deps.scrub("gk-file-12345")
+
+
+def test_gen_llm_falls_back_to_ollama_without_key(monkeypatch, tmp_path):
+    from alias_pipeline.llm.ollama import OllamaClient
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    (tmp_path / "qp").mkdir()
+    assert isinstance(LocalGenDeps(tmp_path / "qp", secrets=[]).llm(), OllamaClient)

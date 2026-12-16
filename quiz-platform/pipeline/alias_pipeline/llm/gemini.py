@@ -7,6 +7,9 @@ from .base import LLMFormatError, LLMUnavailable, parse_json_object
 
 # 비교 기준선 전용(키가 있을 때만 쓴다). 기본 모델은 저장소가 이미 쓰는 것이며, 폐기됐으면 모델 목록을 확인해 바꾼다.
 BASE_URL = "https://generativelanguage.googleapis.com"
+# 요즘 flash 모델은 답하기 전에 생각(thinking)하고, 그 토큰도 maxOutputTokens 에 들어간다(측정: 15곡 요청에 생각 555 토큰).
+# 호출 쪽 max_tokens 는 "답" 예산이라 생각 몫을 더해 보낸다. 안 그러면 답이 잘려 JSON 이 깨진다.
+THINKING_HEADROOM = 4096
 
 
 class GeminiClient:
@@ -28,7 +31,7 @@ class GeminiClient:
             "generationConfig": {"temperature": 0, "responseMimeType": "application/json"},
         }
         if max_tokens:
-            body["generationConfig"]["maxOutputTokens"] = max_tokens
+            body["generationConfig"]["maxOutputTokens"] = max_tokens + THINKING_HEADROOM
         latency = 0.0
         prompt_tokens = completion_tokens = 0
         for attempt in range(2):
