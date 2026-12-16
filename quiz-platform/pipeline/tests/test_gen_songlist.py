@@ -42,11 +42,38 @@ def test_avoid_keys_are_removed():
     assert [c.title for c in out] == ["Palette"]
 
 
+def assert_cap(out):
+    from collections import Counter
+    limit = max(1, len(out) // 3)
+    assert all(v <= limit for v in Counter(norm(c.artist) for c in out).values())
+
+
 def test_one_artist_is_capped_at_a_third():
     pairs = [("A", f"s{i}") for i in range(6)] + [(f"X{i}", "t") for i in range(3)]
     out = propose_songs(FakeLLM(songs(*pairs)), topic(), set())
-    assert len(out) == 6 and sum(c.artist == "A" for c in out) == 3
-    assert [c.title for c in out if c.artist == "A"] == ["s0", "s1", "s2"]
+    assert_cap(out)
+    assert sum(c.artist == "A" for c in out) <= len(out) // 3
+    kept_a = [c.title for c in out if c.artist == "A"]
+    assert kept_a == [f"s{i}" for i in range(len(kept_a))]  # earliest songs stay
+
+
+def test_cap_holds_after_n_truncation():
+    pairs = [("A", f"s{i}") for i in range(8)] + [(f"X{i}", "t") for i in range(20)]
+    out = propose_songs(FakeLLM(songs(*pairs)), topic(), set(), n=9)
+    assert len(out) <= 9
+    assert_cap(out)
+
+
+def test_same_artist_pair_returns_one():
+    out = propose_songs(FakeLLM(songs(("A", "s1"), ("A", "s2"))), topic(), set())
+    assert [c.title for c in out] == ["s1"]
+
+
+def test_punctuation_only_names_dropped_and_claims_not_shared():
+    out = propose_songs(FakeLLM(songs(("!!", "x"), ("A", "..."), ("A", "s"), ("B", "t"))), topic(), set())
+    assert [c.artist for c in out] == ["A", "B"]
+    out[0].claim["z"] = 1
+    assert "z" not in out[1].claim
 
 
 def test_format_error_propagates():

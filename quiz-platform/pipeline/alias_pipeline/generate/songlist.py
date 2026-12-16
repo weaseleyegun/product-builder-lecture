@@ -54,20 +54,22 @@ def propose_songs(llm: LLMClient, topic: Topic, avoid: set[str], n: int = 45) ->
         if not isinstance(s, dict):
             continue
         artist, title = str(s.get("artist") or "").strip(), str(s.get("title") or "").strip()
-        if not artist or not title:
+        if not norm(artist) or not norm(title):
             continue
         key = norm(artist) + "|" + norm(title)
         if key in seen or key in avoid:
             continue
         seen.add(key)
         c = s.get("claim")
-        kept.append(Candidate(artist=artist, title=title, key=key, claim=dict(c) if isinstance(c, dict) and c else claim))
-    cap = max(1, len(kept) // 3)
-    per: dict[str, int] = {}
-    out: list[Candidate] = []
-    for c in kept:
-        a = norm(c.artist)
-        per[a] = per.get(a, 0) + 1
-        if per[a] <= cap:
-            out.append(c)
-    return out[:n]
+        kept.append(Candidate(artist=artist, title=title, key=key, claim=dict(c) if isinstance(c, dict) and c else dict(claim)))
+    out = kept[:n]
+    while True:  # 가수 1명이 결과의 1/3 을 넘지 않을 때까지, 가장 넘친 가수의 마지막 곡부터 뺀다
+        limit = max(1, len(out) // 3)
+        counts: dict[str, int] = {}
+        for c in out:
+            counts[norm(c.artist)] = counts.get(norm(c.artist), 0) + 1
+        worst = max(counts, key=lambda a: counts[a], default=None)
+        if worst is None or counts[worst] <= limit:
+            return out
+        idx = max(i for i, c in enumerate(out) if norm(c.artist) == worst)
+        del out[idx]
