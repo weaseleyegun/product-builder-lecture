@@ -4,6 +4,7 @@
 import sys
 
 HOST, PORT = "127.0.0.1", 8765
+OLLAMA_WAIT_S = 300   # 부팅 직후 Ollama 가 늦게 뜨는 것을 기다리는 최대 시간(5분)
 
 
 def main() -> int:
@@ -37,7 +38,8 @@ def main() -> int:
     def runner(run_id, max_songs, progress):
         return run_auto(LocalDeps(REPO, log=print), runs_dir=RUNS_DIR, run_id=run_id, max_songs=max_songs, progress=progress)
 
-    app = create_app(token=token, runner=runner, runs_dir=RUNS_DIR, ollama_ok=ollama_ok)
+    app = create_app(token=token, runner=runner, runs_dir=RUNS_DIR, ollama_ok=ollama_ok,
+                     ollama_wait=OLLAMA_WAIT_S)
     uvicorn.run(app, host=HOST, port=PORT, log_level="info")
     return 0
 

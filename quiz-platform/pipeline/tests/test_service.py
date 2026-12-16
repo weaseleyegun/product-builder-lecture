@@ -119,3 +119,24 @@ def test_runner_crash_is_recorded_as_failed(tmp_path):
     run_id = c.post("/runs", json={}, headers=AUTH).json()["run_id"]
     r = wait_done(c, run_id)
     assert r["status"] == "failed" and "kaboom" in r["error"]
+
+
+def test_run_waits_for_ollama_before_starting(tmp_path):
+    # 부팅 직후: Ollama 가 서비스보다 늦게 뜬다. 세 번째 확인에서야 켜졌다면 그때 실행을 시작해야 한다.
+    answers, sleeps, runner = iter([False, False, True]), [], Runner()
+    c = TestClient(create_app(token=TOKEN, runner=runner, runs_dir=tmp_path, clock=lambda: NOW,
+                              ollama_ok=lambda: next(answers), ollama_wait=300, ollama_poll=10, sleep=sleeps.append))
+    done = wait_done(c, c.post("/runs", json={}, headers=AUTH).json()["run_id"])
+    assert done["status"] == "succeeded"
+    assert sleeps == [10, 10]
+    assert len(runner.calls) == 1
+
+
+def test_run_still_starts_when_ollama_never_comes_up(tmp_path):
+    # 기다린 뒤에도 꺼져 있으면 그대로 시작한다. 러너가 기존처럼 'Ollama 연결 안 됨' 으로 실패를 기록하고 알린다.
+    sleeps, runner = [], Runner()
+    c = TestClient(create_app(token=TOKEN, runner=runner, runs_dir=tmp_path, clock=lambda: NOW,
+                              ollama_ok=lambda: False, ollama_wait=30, ollama_poll=10, sleep=sleeps.append))
+    wait_done(c, c.post("/runs", json={}, headers=AUTH).json()["run_id"])
+    assert sleeps == [10, 10, 10]
+    assert len(runner.calls) == 1

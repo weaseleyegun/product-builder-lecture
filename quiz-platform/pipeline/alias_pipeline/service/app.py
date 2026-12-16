@@ -8,6 +8,7 @@
 import hmac
 import json
 import threading
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable
@@ -30,7 +31,10 @@ class RunRequest(BaseModel):
 
 
 def create_app(*, token: str, runner: Runner, runs_dir: Path, clock: Callable[[], datetime] = datetime.now,
-               ollama_ok: Callable[[], bool] = lambda: False) -> FastAPI:
+               ollama_ok: Callable[[], bool] = lambda: False, ollama_wait: float = 0, ollama_poll: float = 10,
+               sleep: Callable[[float], None] = time.sleep) -> FastAPI:
+    """ollama_wait: 실행 시작 전 Ollama 가 켜지기를 기다리는 최대 초. 부팅 직후 Ollama 가 서비스보다 늦게 뜨는 경우를 메운다.
+    기다려도 꺼져 있으면 그대로 시작하고, 러너가 'Ollama 연결 안 됨' 으로 실패를 기록한다."""
     if len(token) < 16:
         raise ValueError("token too short")
     auto_dir = Path(runs_dir) / "auto"
@@ -76,6 +80,12 @@ def create_app(*, token: str, runner: Runner, runs_dir: Path, clock: Callable[[]
         def progress(step: str) -> None:
             s.step = step
             current_path.write_text(s.model_dump_json(), encoding="utf-8")
+        waited = 0.0
+        while waited < ollama_wait and not ollama_ok():
+            if waited == 0:
+                progress("waiting_ollama")
+            sleep(ollama_poll)
+            waited += ollama_poll
         try:
             result = runner(s.run_id, max_songs, progress)
         except Exception as e:  # noqa: BLE001 — 러너가 예외를 던져도 기록은 남긴다

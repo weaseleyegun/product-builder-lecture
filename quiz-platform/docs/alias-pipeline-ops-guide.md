@@ -83,6 +83,8 @@ powershell -ExecutionPolicy Bypass -File pipeline\n8n\start-n8n.ps1
 | n8n 시작 시 | 서비스가 뜰 시간을 주려고 90초 기다린 뒤 실행 요청. 잠자던 PC 가 04:00 을 놓쳤을 때를 메운다 |
 | 수동 실행(5곡, 강제) | n8n 화면에서 Execute workflow. 20시간 규칙을 무시하고 5곡만 |
 
+어느 쪽으로 시작하든 서비스는 실행 전에 Ollama 가 켜졌는지 확인하고, 꺼져 있으면 10초 간격으로 최대 5분 기다린다(단계 `waiting_ollama`). 부팅 직후 Ollama 가 서비스보다 늦게 떠서 실행이 enrich 단계에서 실패하던 문제(2026-12-16)를 막는다. 5분이 지나도 꺼져 있으면 그대로 시작하고, 기존처럼 'Ollama 연결 안 됨' 으로 실패를 알린다.
+
 ### 2-4. 로그인 시 자동 시작 (작업 스케줄러)
 
 ```powershell
