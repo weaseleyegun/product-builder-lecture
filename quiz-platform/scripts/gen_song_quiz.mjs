@@ -1,0 +1,134 @@
+// gen_song_quiz.mjs - 노래 맞추기 퀴즈 자동 생성의 Node 단계들. Python 생성기가 호출한다.
+//   node scripts/gen_song_quiz.mjs <resolve|assemble|submit|status|unpublish> <in.json> <out.json>
+//   resolve   [{artist,title,alias?,matchTitle?}] → [{artist,title,ok,why,video_id,dur,channel,video_title,released}]
+//   assemble  {title,blurb,description?,songs:[{answer,id,dur}]} → {draft,valid,errors}
+//   submit    {draft,publish} → {status:'created'|'duplicate'|'queue_full'|'error',id?,http}
+//   status    [id] → [{id,found,status,hidden_reason,questions}]
+//   unpublish {id,reason} → {ok,http}
+import dotenv from 'dotenv';
+import { createClient } from '@supabase/supabase-js';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { buildSongDraft } from './lib/song_draft.mjs';
+import { classify } from './lib/answer_audit.mjs';
+import { resolveSong, saveCache, UA, sleep } from './lib/yt_resolve.mjs';
+import { fetchWatchInfo } from './lib/watch_info.mjs';
+import { validateQuizDraft } from '../src/quality/validate.js';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const API = () => process.env.QUIZRANK_API || 'https://quiz-platform-worker.rlaehrjs03.workers.dev';
+
+// oEmbed → classify 입력({ok,title,author} | {ok:false,status})
+export async function fetchOembedInfo(id) {
+    try {
+        const r = await fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + id), { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(15000) });
+        if (r.status !== 200) return { ok: false, status: r.status };
+        const j = await r.json();
+        return { ok: true, title: j.title || '', author: j.author_name || '' };
+    } catch { return { ok: false, status: 0 }; }
+}
+
+const emptyRow = (artist, title, why) => ({ artist, title, ok: false, why, video_id: null, dur: 0, channel: null, video_title: null, released: null });
+
+export async function resolveCmd(items, deps = {}) {
+    const { resolve = resolveSong, oembed = fetchOembedInfo, watch = fetchWatchInfo, pause = () => sleep(300) } = deps;
+    const used = new Set(), out = [];
+    for (const { artist, title, alias, matchTitle } of items) {
+        let e;
+        try { e = await resolve(artist, title, alias, matchTitle); } catch (err) { out.push(emptyRow(artist, title, '검색 실패: ' + err.message)); continue; }
+        if (!e || !e.id) { out.push(emptyRow(artist, title, '영상 없음')); continue; }
+        const row = { artist, title, ok: false, why: '', video_id: e.id, dur: e.dur || 0, channel: e.channel || null, video_title: e.title || null, released: null };
+        if (e.weak) row.why = '약한 매칭';
+        else if (used.has(e.id)) row.why = '같은 영상 중복';
+        else {
+            const info = await oembed(e.id);
+            const c = classify(`${artist} - ${title}`, info);
+            if (c.status !== 'ok') row.why = `검수: ${c.why || c.status}`;
+            else {
+                row.ok = true;
+                try { row.released = (await watch(e.id)).released; } catch { /* 공개일은 없어도 된다 */ }
+            }
+        }
+        if (row.ok) used.add(e.id);
+        out.push(row);
+        await pause();
+    }
+    return out;
+}
+
+export function assembleCmd(input) {
+    const draft = buildSongDraft({ title: input.title, blurb: input.blurb, songs: input.songs });
+    if (typeof input.description === 'string' && input.description) draft.description = input.description;
+    const r = validateQuizDraft(draft, { existingTitles: [], existingDescriptions: [] });
+    const errors = [...r.errors];
+    draft.questions.forEach((q, i) => { if (q.options.length < 4) errors.push(`question ${i + 1}: 보기가 4개 미만(${q.options.length})`); });
+    return { draft, valid: errors.length === 0, errors };
+}
+
+export async function adminLogin() {
+    dotenv.config({ path: join(root, '.dev.vars'), quiet: true });
+    const { SUPABASE_URL, SUPABASE_ANON_KEY, ADMIN_EMAIL, ADMIN_PASSWORD } = process.env;
+    const { data, error } = await createClient(SUPABASE_URL, SUPABASE_ANON_KEY).auth.signInWithPassword({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD });
+    if (error || !data || !data.session) throw new Error('관리자 로그인 실패');
+    return data.session.access_token;
+}
+
+const authHeaders = (token) => ({ Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' });
+const json = async (res) => res.json().catch(() => ({}));
+
+export async function submitCmd({ draft, publish }, { token, fetchImpl = fetch, api = API() }) {
+    const res = await fetchImpl(`${api}/api/admin/drafts`, { method: 'POST', headers: authHeaders(token), body: JSON.stringify({ kind: 'quiz', draft, source: 'daily' }) });
+    const body = await json(res);
+    if (res.status === 429) return { status: 'queue_full', http: 429 };
+    if (res.status === 422 && (body.errors || []).includes('duplicate_title')) return { status: 'duplicate', http: 422 };
+    if (res.status !== 201) return { status: 'error', http: res.status, errors: body.errors || body.error || null };
+    const out = { status: 'created', id: body.id, http: 201 };
+    if (publish) {
+        const p = await fetchImpl(`${api}/api/admin/drafts/quiz/${encodeURIComponent(body.id)}/publish`, { method: 'POST', headers: authHeaders(token), body: '{}' });
+        out.published = p.status === 200;
+        out.publish_http = p.status;
+    }
+    return out;
+}
+
+export async function statusCmd(ids, { token, fetchImpl = fetch, api = API() }) {
+    const out = [];
+    for (const id of ids) {
+        const res = await fetchImpl(`${api}/api/admin/content/quiz/${encodeURIComponent(id)}`, { headers: authHeaders(token) });
+        if (res.status === 404) { out.push({ id, found: false, status: null, hidden_reason: null, questions: [] }); continue; }
+        const b = await json(res);
+        if (res.status !== 200) throw new Error(`status ${id}: HTTP ${res.status}`);
+        out.push({ id, found: true, status: b.status, hidden_reason: b.hidden_reason ?? null, questions: b.questions || [] });
+    }
+    return out;
+}
+
+export async function unpublishCmd({ id, reason }, { token, fetchImpl = fetch, api = API() }) {
+    const res = await fetchImpl(`${api}/api/admin/content/quiz/${encodeURIComponent(id)}/unpublish`, { method: 'POST', headers: authHeaders(token), body: JSON.stringify({ reason }) });
+    return { ok: res.status === 200, http: res.status };
+}
+
+export async function main(argv) {
+    const [cmd, inPath, outPath] = argv;
+    if (!['resolve', 'assemble', 'submit', 'status', 'unpublish'].includes(cmd) || !inPath || !outPath) throw new Error('사용: gen_song_quiz.mjs <resolve|assemble|submit|status|unpublish> <in.json> <out.json>');
+    const input = JSON.parse(readFileSync(inPath, 'utf8'));
+    let out;
+    if (cmd === 'resolve') { try { out = await resolveCmd(input); } finally { saveCache(); } }
+    else if (cmd === 'assemble') out = assembleCmd(input);
+    else {
+        const ctx = { token: await adminLogin() };
+        out = cmd === 'submit' ? await submitCmd(input, ctx) : cmd === 'status' ? await statusCmd(input, ctx) : await unpublishCmd(input, ctx);
+    }
+    writeFileSync(outPath, JSON.stringify(out, null, 1));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+    main(process.argv.slice(2)).catch((e) => {
+        let msg = String((e && e.message) || e);
+        for (const s of [process.env.ADMIN_PASSWORD, process.env.SUPABASE_ANON_KEY, process.env.ADMIN_EMAIL]) if (s) msg = msg.split(s).join('***');
+        msg = msg.replace(/Bearer\s+\S+/g, 'Bearer ***').replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '***');
+        console.error(msg.slice(0, 300));
+        process.exit(1);
+    });
+}
