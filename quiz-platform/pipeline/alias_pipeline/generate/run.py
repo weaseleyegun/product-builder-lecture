@@ -1,0 +1,332 @@
+"""P5 생성 실행 한 번: 기록 동기화 → (자동 공개 중) 점검 의심 퀴즈 내리기 → 건너뛰기 판단 → 주제마다 곡 목록·근거·영상
+→ 설명·조립 → 기계 판정 → 올리기 → 기록. 외부 호출(Node CLI·Ollama·Http)은 GenDeps 로 주입한다(테스트는 가짜, 운영은 deps.LocalGenDeps).
+
+실패해도 예외를 밖으로 던지지 않고 GenSummary(status=failed, reason, error)로 돌려준다. 결과는 auto/gen_runs.jsonl 에 한 줄씩 쌓는다
+(별칭 실행 기록 auto/runs.jsonl 은 건드리지 않는다). 자동 공개 스위치는 끄기만 한다(켜는 것은 사람이 __main__ enable 로)."""
+import json
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Callable, Literal, Protocol
+
+from pydantic import BaseModel, Field
+
+from ..auto.audit import SUSPECT, load_audit_state
+from ..auto.run import StepFailed
+from ..evidence.http import Http
+from ..llm.base import LLMClient, LLMFormatError, LLMUnavailable
+from ..text import norm
+from .describe import fallback_description, write_description
+from .evidence import check_song
+from .songlist import propose_songs
+from .state import (GenEntry, classify_outcome, disable, load_config, load_state, pending_count, save_state,
+                    streak)
+from .templates import Topic, load_existing, overlaps, pick_topics
+from .trends import fetch_trends
+
+QUIZ_SONGS = 30
+MAX_TOPICS = 3
+MAX_PENDING = 5
+PROPOSE_N = 45
+
+
+class GenDeps(Protocol):
+    def now(self) -> datetime: ...
+    def llm(self) -> LLMClient: ...
+    def http(self) -> Http: ...
+    def node(self, cmd: str, payload: Any, out_dir: Path) -> Any: ...
+    def targets_path(self) -> Path: ...
+
+
+class GenSummary(BaseModel):
+    run_id: str
+    status: Literal["running", "succeeded", "skipped", "failed"]
+    step: str | None = None
+    started_at: str
+    finished_at: str | None = None
+    kind: str
+    reason: str | None = None
+    topic: dict | None = None
+    attempts: list[dict] = Field(default_factory=list)
+    quiz_id: str | None = None
+    title: str | None = None
+    songs: int = 0
+    machine_ok: bool | None = None
+    machine_why: list[str] = Field(default_factory=list)
+    published: bool = False
+    streak: int = 0
+    pending: int = 0
+    unpublished: list[str] = Field(default_factory=list)
+    switch_disabled: str | None = None
+    error: str | None = None
+
+
+class _Skip(Exception):
+    def __init__(self, status: str, reason: str, error: str | None = None):
+        super().__init__(reason)
+        self.status, self.reason, self.error = status, reason, error
+
+
+def _dump(path: Path, obj: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(obj, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+
+
+def _read_jsonl(path: Path) -> list[dict]:
+    if not path.exists():
+        return []
+    out = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            continue
+    return out
+
+
+def _succeeded_today(log: Path, kind: str, today: str) -> bool:
+    return any(r.get("kind") == kind and r.get("status") == "succeeded" and str(r.get("started_at") or "")[:10] == today
+               for r in _read_jsonl(log))
+
+
+def _artist_index(targets: dict) -> dict[str, str]:
+    """정규화한 가수 이름 → 표시 이름. 대상 파일의 곡 가수만 쓴다(같은 정규형이면 먼저 나온 표기)."""
+    out: dict[str, str] = {}
+    for s in targets.get("songs", []):
+        a = str(s.get("artist") or "").strip()
+        if norm(a):
+            out.setdefault(norm(a), a)
+    return out
+
+
+def _key(artist: str, title: str) -> str:
+    return norm(artist) + "|" + norm(title)
+
+
+def _pick(passing: list[dict]) -> list[dict]:
+    """30곡을 넘으면 '확인됨'을 먼저 고르고, 고른 곡은 LLM 이 준 원래 순서로 둔다."""
+    if len(passing) <= QUIZ_SONGS:
+        return passing
+    ranked = sorted(range(len(passing)), key=lambda i: (passing[i]["verdict"] != "confirmed", i))[:QUIZ_SONGS]
+    return [passing[i] for i in sorted(ranked)]
+
+
+def _try_topic(deps: GenDeps, llm: LLMClient, http: Http, topic: Topic, index, topic_dir: Path, attempt: dict) -> dict | None:
+    """한 주제로 조립까지. 실패하면 attempt 에 단계·이유를 적고 None. LLMUnavailable·StepFailed 는 위로 올린다."""
+    counts = attempt["counts"]
+
+    def fail(stage: str, why: str) -> None:
+        attempt["stage_failed"], attempt["why"] = stage, why
+
+    try:
+        cands = propose_songs(llm, topic, set(), n=PROPOSE_N)
+    except LLMFormatError as e:
+        fail("songlist", f"LLM 형식 오류: {e}"[:200])
+        return None
+    counts["proposed"] = len(cands)
+    _dump(topic_dir.parent / f"candidates-{topic_dir.name}.json", [c.model_dump() for c in cands])
+    if len(cands) < QUIZ_SONGS:
+        fail("songlist", f"후보 {len(cands)}곡 < {QUIZ_SONGS}")
+        return None
+
+    # 근거 1차: 후보만으로(채널·공개일 없이) 대조해 모순 곡은 영상 찾기 전에 버린다.
+    evidence: list[dict] = []
+    kept = []
+    for c in cands:
+        verdict, why = check_song(topic, {"artist": c.artist, "title": c.title, "channel": None, "released": None}, http)
+        evidence.append({"key": c.key, "artist": c.artist, "title": c.title, "pass": 1, "verdict": verdict, "why": why})
+        if verdict == "contradicted":
+            counts["contradicted"] += 1
+        else:
+            kept.append(c)
+    counts["evidence_ok"] = len(kept)
+    if len(kept) < QUIZ_SONGS:
+        _dump(topic_dir.parent / f"evidence-{topic_dir.name}.json", evidence)
+        fail("evidence", f"근거 대조 뒤 {len(kept)}곡 < {QUIZ_SONGS}")
+        return None
+
+    rows = deps.node("resolve", [{"artist": c.artist, "title": c.title} for c in kept], topic_dir)
+    _dump(topic_dir.parent / f"resolve-{topic_dir.name}.json", rows)
+    ok_rows = [r for r in rows if r.get("ok")]
+    counts["video_ok"] = len(ok_rows)
+
+    # 근거 2차: 영상 행(채널·공개일)으로 다시 대조. 이 판정이 최종이다.
+    passing = []
+    for r in ok_rows:
+        verdict, why = check_song(topic, r, http)
+        evidence.append({"key": _key(r["artist"], r["title"]), "artist": r["artist"], "title": r["title"], "pass": 2,
+                         "verdict": verdict, "why": why})
+        if verdict == "contradicted":
+            counts["contradicted"] += 1
+        else:
+            passing.append({**r, "verdict": verdict, "evidence": why})
+    counts["none"] = sum(1 for p in passing if p["verdict"] == "none")
+    _dump(topic_dir.parent / f"evidence-{topic_dir.name}.json", evidence)
+    if len(passing) < QUIZ_SONGS:
+        fail("video", f"영상·근거 통과 {len(passing)}곡 < {QUIZ_SONGS}")
+        return None
+
+    chosen = _pick(passing)
+    keys = {_key(p["artist"], p["title"]) for p in chosen}
+    if overlaps(index, keys):
+        fail("overlap", "기존 퀴즈와 곡이 50% 넘게 겹침")
+        return None
+
+    titles, artists = [p["title"] for p in chosen], [p["artist"] for p in chosen]
+    description = write_description(llm, topic, titles, artists)
+    desc_ok = description != fallback_description(topic, titles, artists)
+    assembled = deps.node("assemble", {"title": topic.title, "blurb": topic.blurb, "description": description,
+                                       "songs": [{"answer": f"{p['artist']} - {p['title']}", "id": p["video_id"], "dur": p["dur"]}
+                                                 for p in chosen]}, topic_dir)
+    if not assembled.get("valid"):
+        fail("assemble", "; ".join(map(str, assembled.get("errors") or []))[:200] or "조립 검사 실패")
+        return None
+    return {"chosen": chosen, "keys": keys, "desc_ok": desc_ok, "overlap": False, "draft": assembled["draft"]}
+
+
+def _machine_verdict(built: dict) -> tuple[bool, list[str]]:
+    why = []
+    none = sum(1 for p in built["chosen"] if p["verdict"] != "confirmed")
+    if none:
+        why.append(f"근거 확인 안 된 곡 {none}개")
+    if not built["desc_ok"]:
+        why.append("설명 검사 실패(틀 문구 사용)")
+    if built["overlap"]:
+        why.append("기존 퀴즈와 겹침")
+    return not why, why
+
+
+def run_generate(deps: GenDeps, *, runs_dir: Path, run_id: str, kind: str = "song_quiz", force: bool = False,
+                 progress: Callable[[str], None] = lambda s: None) -> GenSummary:
+    runs_dir = Path(runs_dir)
+    auto_dir = runs_dir / "auto"
+    state_path, config_path = auto_dir / "generate_state.json", auto_dir / "generate_config.json"
+    log_path = auto_dir / "gen_runs.jsonl"
+    run_dir = runs_dir / run_id
+    scrub = getattr(deps, "scrub", lambda t: t)
+    s = GenSummary(run_id=run_id, status="running", kind=kind, started_at=deps.now().isoformat(timespec="seconds"))
+
+    def step(name: str) -> None:
+        s.step = name
+        progress(name)
+
+    state = None
+    try:
+        # 1. 동기화: 모든 P5 퀴즈의 현재 상태로 사람 결과를 다시 가린다(as_is 였던 것도 나중에 고치거나 내릴 수 있다).
+        step("sync")
+        state = load_state(state_path)
+        rows: dict[str, dict] = {}
+        if state.entries:
+            rows = {r["id"]: r for r in deps.node("status", [e.quiz_id for e in state.entries], run_dir / "sync")}
+        for e in state.entries:
+            row = rows.get(e.quiz_id)
+            if row is None:
+                continue
+            if not e.snapshot and row.get("found") and row.get("status") == "draft":
+                e.snapshot = list(row.get("questions") or [])   # 생성 때 스냅샷을 못 읽었으면 아직 손대지 않은 초안에서 채운다
+            new = classify_outcome(e, row)
+            if new != e.outcome:
+                old, e.outcome, e.outcome_at = e.outcome, new, deps.now().isoformat(timespec="seconds")
+                if e.auto_published and new in ("edited", "rejected"):
+                    reason = f"자동 공개 퀴즈 {e.quiz_id} 가 {old} → {new}"
+                    disable(config_path, e.kind, reason)
+                    s.switch_disabled = reason
+        save_state(state_path, state)
+
+        # 2. 안전망: 스위치가 켜져 있으면, 자동 공개한 퀴즈 중 점검 의심이 열린 문제가 있는 것을 내린다.
+        step("safety")
+        if load_config(config_path).get("auto_publish", {}).get(kind) is True:
+            audit = load_audit_state(auto_dir / "audit_state.json")
+            open_ids = {qid for qid, r in audit.items() if r.get("verdict") in SUSPECT}
+            for e in state.entries:
+                row = rows.get(e.quiz_id) or {}
+                if e.kind != kind or not e.auto_published or row.get("status") != "published":
+                    continue
+                if {str(q.get("id")) for q in row.get("questions") or []} & open_ids:
+                    r = deps.node("unpublish", {"id": e.quiz_id, "reason": "audit"}, run_dir / "safety")
+                    if r.get("ok"):
+                        s.unpublished.append(e.quiz_id)
+
+        # 3. 건너뛰기
+        step("skip")
+        if not force and _succeeded_today(log_path, kind, deps.now().date().isoformat()):
+            raise _Skip("skipped", "already_today")
+        if pending_count(state, kind) >= MAX_PENDING:
+            raise _Skip("skipped", "pending_backlog")
+
+        # 4. 주제
+        step("topics")
+        targets_path = deps.targets_path()
+        targets = json.loads(Path(targets_path).read_text(encoding="utf-8"))
+        extra_titles = {e.title for e in state.entries} | {str(v.get("quiz_title")) for v in targets.get("videos", []) if v.get("quiz_title")}
+        index = load_existing(targets_path, extra_titles, {e.quiz_id: set(e.song_keys) for e in state.entries})
+        http = deps.http()
+        today = deps.now().date()
+        topics = pick_topics(index, fetch_trends(http, today), _artist_index(targets), today, n=MAX_TOPICS)
+        _dump(run_dir / "topics.json", [t.model_dump() for t in topics])
+        if not topics:
+            raise _Skip("skipped", "no_topic")
+
+        llm = deps.llm()
+        built, topic = None, None
+        for i, t in enumerate(topics[:MAX_TOPICS], 1):
+            step(f"topic{i}")
+            attempt = {"title": t.title, "stage_failed": None, "why": None,
+                       "counts": {"proposed": 0, "evidence_ok": 0, "contradicted": 0, "none": 0, "video_ok": 0}}
+            s.attempts.append(attempt)
+            built = _try_topic(deps, llm, http, t, index, run_dir / str(i), attempt)
+            if built is not None:
+                topic = t
+                break
+        if built is None:
+            raise _Skip("failed", "topics_failed", "; ".join(f"{a['title']}: {a['stage_failed']} ({a['why']})" for a in s.attempts)[:500])
+
+        # 5. 기계 판정
+        step("verdict")
+        s.topic = topic.model_dump()
+        s.title = topic.title
+        s.songs = len(built["draft"].get("questions") or [])
+        s.machine_ok, s.machine_why = _machine_verdict(built)
+        _dump(run_dir / "draft.json", built["draft"])
+        _dump(run_dir / "verdict.json", {"machine_ok": s.machine_ok, "machine_why": s.machine_why,
+                                          "songs": [{"artist": p["artist"], "title": p["title"], "video_id": p["video_id"],
+                                                     "verdict": p["verdict"], "evidence": p["evidence"]} for p in built["chosen"]]})
+
+        # 6. 올리기
+        step("submit")
+        publish = load_config(config_path).get("auto_publish", {}).get(kind) is True and s.machine_ok
+        res = deps.node("submit", {"draft": built["draft"], "publish": publish}, run_dir)
+        if res.get("status") == "queue_full":
+            raise _Skip("skipped", "queue_full")
+        if res.get("status") != "created":
+            raise _Skip("failed", str(res.get("status") or "submit_error"), f"submit HTTP {res.get('http')}")
+        s.quiz_id, s.published = str(res["id"]), bool(publish and res.get("published"))
+        entry = GenEntry(quiz_id=s.quiz_id, kind=kind, title=topic.title, created_at=deps.now().isoformat(timespec="seconds"),
+                         machine_ok=s.machine_ok, machine_why=s.machine_why, auto_published=s.published,
+                         song_keys=sorted(built["keys"]))
+        state.entries.append(entry)
+        save_state(state_path, state)   # 스냅샷을 읽다 실패해도 만든 초안은 기록에 남긴다(다음 동기화가 채운다)
+        step("snapshot")
+        try:
+            snap = deps.node("status", [s.quiz_id], run_dir / "snapshot")
+            entry.snapshot = list((snap[0] if snap else {}).get("questions") or [])
+            save_state(state_path, state)
+        except Exception as e:  # noqa: BLE001 — 초안은 이미 만들었으므로 실행은 성공이다. 스냅샷은 다음 동기화가 초안에서 채운다
+            s.error = scrub(f"snapshot: {type(e).__name__}: {e}")[:500]
+        s.status = "succeeded"
+    except _Skip as e:
+        s.status, s.reason, s.error = e.status, e.reason, e.error
+    except LLMUnavailable as e:
+        s.status, s.reason, s.error = "failed", "llm_unavailable", scrub(f"{e}")[:500]
+    except StepFailed as e:
+        s.status, s.step, s.error = "failed", e.step, scrub(e.detail)[:500]
+    except Exception as e:  # noqa: BLE001 — 어떤 오류든 실행 기록과 알림으로 남긴다
+        s.status, s.error = "failed", scrub(f"{type(e).__name__}: {e}")[:500]
+
+    if state is not None:
+        s.streak = streak(state, kind, deps.now())
+        s.pending = pending_count(state, kind)
+    s.finished_at = deps.now().isoformat(timespec="seconds")
+    auto_dir.mkdir(parents=True, exist_ok=True)
+    with log_path.open("a", encoding="utf-8") as f:
+        f.write(s.model_dump_json() + "\n")
+    return s

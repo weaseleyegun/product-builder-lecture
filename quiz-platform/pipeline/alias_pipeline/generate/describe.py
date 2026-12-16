@@ -41,8 +41,13 @@ def _template(topic: Topic, n: int, artists: list[str]) -> str:
     return f"{topic.blurb} 이 퀴즈에는 {n}곡이 나와요.{tail} 짧게 듣고 제목을 맞혀 보세요."
 
 
+def fallback_description(topic: Topic, songs: list[str], artists: list[str]) -> str:
+    """LLM 문단이 검사에 걸리거나 LLM 이 없을 때 쓰는 틀 문구. 결과가 이것과 같으면 LLM 문단이 쓰이지 않은 것이다."""
+    return _template(topic, len(songs), artists)
+
+
 def write_description(llm: LLMClient | None, topic: Topic, songs: list[str], artists: list[str]) -> str:
-    fallback = _template(topic, len(songs), artists)
+    fallback = fallback_description(topic, songs, artists)
     if llm is None:
         return fallback
     allowed = set(_DIGITS.findall(f"{topic.value} {topic.title}"))

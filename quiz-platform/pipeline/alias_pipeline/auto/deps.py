@@ -48,10 +48,10 @@ class LocalDeps:
             text = text.replace(s, "***")
         return text
 
-    def _node(self, step: str, args: list[str], *, ok_codes=(0,)) -> subprocess.CompletedProcess:
+    def _node(self, step: str, args: list[str], *, ok_codes=(0,), timeout: int | None = None) -> subprocess.CompletedProcess:
         try:
             p = self._run(["node", *args], cwd=str(self.repo), shell=False, capture_output=True, text=True,
-                          encoding="utf-8", errors="replace", timeout=TIMEOUTS.get(step, 600))
+                          encoding="utf-8", errors="replace", timeout=timeout or TIMEOUTS.get(step, 600))
         except subprocess.TimeoutExpired:
             raise StepFailed(step, "시간 초과") from None
         except OSError as e:
