@@ -65,3 +65,37 @@ def test_report_counts_only_open_suspects_still_in_targets(tmp_path):
     assert "열린 의심: 2" in md and "영상 없음(열린 것 중): 1" in md
     md = write_report(tmp_path / "runs", tmp_path / "missing.json").read_text(encoding="utf-8")
     assert "열린 의심: 3" in md  # 대상 파일이 없으면 전부 센다
+
+
+def test_report_has_generation_section_with_streak(tmp_path):
+    from alias_pipeline.generate.state import GenEntry, GenState, save_state
+    auto = tmp_path / "auto"
+    auto.mkdir()
+    entries = [GenEntry(quiz_id=f"q{i}", title=f"t{i}", created_at=f"2026-12-{i + 1:02d}T05:00:00", machine_ok=True,
+                        outcome="as_is") for i in range(3)]
+    entries.append(GenEntry(quiz_id="q9", title="t9", created_at="2026-12-10T05:00:00", machine_ok=False, outcome="edited"))
+    entries.append(GenEntry(quiz_id="q10", title="t10", created_at="2026-12-11T05:00:00", machine_ok=True))
+    save_state(auto / "generate_state.json", GenState(entries=entries))
+    (auto / "generate_config.json").write_text(json.dumps({"auto_publish": {"song_quiz": False}}), encoding="utf-8")
+    rows = [
+        {"run_id": "gen-1", "status": "succeeded", "kind": "song_quiz", "started_at": "2026-12-14T05:00:00", "title": "A",
+         "songs": 30, "machine_ok": True, "attempts": [{"stage_failed": "video"}, {"stage_failed": None}]},
+        {"run_id": "gen-2", "status": "failed", "kind": "song_quiz", "started_at": "2026-12-15T05:00:00", "error": "x",
+         "attempts": [{"stage_failed": "evidence"}, {"stage_failed": "video"}],
+         "unpublish_failed": ["qa"], "switch_disabled": "자동 공개 퀴즈 q1 가 as_is → edited", "unpublished": ["qb"]},
+    ]
+    (auto / "gen_runs.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    md = write_report(tmp_path, None).read_text(encoding="utf-8")
+    assert "## 생성" in md
+    assert "gen-1" in md and "gen-2" in md
+    assert "video 2" in md and "evidence 1" in md          # 단계별 탈락 합계
+    assert "기계 판정 ok" in md and "80%" in md             # 4 of 5
+    assert "as_is 3" in md and "edited 1" in md and "pending 1" in md
+    assert "3 / 20" in md                                   # 기계 ok 만 센 연속 수
+    assert "대기 1" in md and "OFF" in md
+    assert "내리지 못한 퀴즈: qa" in md and "자동 공개 꺼짐" in md and "내린 퀴즈: qb" in md
+
+
+def test_report_without_generation_has_no_section(tmp_path):
+    (tmp_path / "auto").mkdir()
+    assert "## 생성" not in write_report(tmp_path, None).read_text(encoding="utf-8")
