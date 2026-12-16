@@ -135,10 +135,42 @@ def test_pick_never_takes_two_questions_from_one_quiz_in_a_pack():
         pool.append(year(f"y{i}", f"quizY{i % 2}", title=f"곡{i}"))
     for next_a in range(4):
         plan = pick_pack(pool, PromoState(next_a=next_a), TODAY, set(), set(), TABLE, None)
-        quizzes = [q["quiz_id"] for q in all_qs(plan)]
-        assert len(quizzes) == len(set(quizzes)), (next_a, quizzes)
+        # 항목(영상·B 곡·커뮤니티)끼리는 퀴즈가 겹치지 않고, 연도 영상만 안에서 한 퀴즈를 여러 번 쓸 수 있다
+        groups = [{q["quiz_id"] for q in i.questions} for i in plan.a] + [{q["quiz_id"]} for q in plan.b]
+        groups += [{q["quiz_id"] for q in plan.cm.questions}] if plan.cm else []
+        flat = [x for g in groups for x in g]
+        assert len(flat) == len(set(flat)), (next_a, groups)
+        for i in plan.a:
+            if i.format != "year":
+                assert len({q["quiz_id"] for q in i.questions}) == 3
+        if plan.cm:
+            assert len({q["quiz_id"] for q in plan.cm.questions}) == 3
         ids = [q["question_id"] for q in all_qs(plan)]
         assert len(ids) == len(set(ids))
+
+
+def test_year_video_may_use_one_quiz_for_all_three():
+    used = {"y9": (TODAY - timedelta(days=10)).isoformat()}
+    pool = [year(f"y{i}", "qyear", title=f"곡{i}") for i in range(4)] + [year("y9", "qyear", title="곡9")]
+    pool += [song(f"h{i}", f"qh{i}", f"가수{i} - {t}") for i, t in enumerate(HANGUL_SONGS)]
+    pool += [song("same", "qyear", "가수 - 같은 퀴즈 노래")]  # 같은 퀴즈의 노래는 다른 항목에 못 들어간다
+    plan = pick_pack(pool, PromoState(next_a=3, used=used), TODAY, set(), set(), [], None)
+    item = plan.a[0]
+    assert item.format == "year"
+    assert {q["quiz_id"] for q in item.questions} == {"qyear"}
+    assert len({q["question_id"] for q in item.questions}) == 3
+    assert "y9" not in {q["question_id"] for q in item.questions}  # 60일 규칙은 문제마다 그대로
+    others = [q for i in plan.a[1:] for q in i.questions] + list(plan.b) + (plan.cm.questions if plan.cm else [])
+    assert "qyear" not in {q["quiz_id"] for q in others}  # 묶음의 다른 항목은 그 퀴즈를 쓰지 않는다
+
+
+def test_non_year_formats_never_take_two_questions_from_one_quiz():
+    pool = [song(f"h{i}", "oneQuiz", f"가수{i} - {t}") for i, t in enumerate(HANGUL_SONGS)]
+    pool += [song(f"e{i}", "oneQuizE", f"{a} - {t}") for i, (a, t) in enumerate(EMOJI_SONGS)]
+    pool += [photo(f"p{i}", "onePhotoQuiz") for i in range(6)]
+    for next_a in range(3):  # emoji, chosung, mosaic
+        plan = pick_pack(pool, PromoState(next_a=next_a), TODAY, set(), set(), TABLE, None)
+        assert plan.a == [], (next_a, plan.a)
 
 
 def test_chosung_format_excludes_songs_without_hangul_title():

@@ -158,12 +158,13 @@ class _Pack:
         self.reserved_quiz = reserved_quiz
 
     def take(self, cands: list[dict], make: Callable[[dict], dict | None], n: int,
-             allow_reserved: bool = False) -> list[dict]:
-        """후보에서 n 개를 모은다. 모자라면 아무것도 쓰지 않고 [] (묶음 기록도 그대로)."""
+             allow_reserved: bool = False, one_quiz_ok: bool = False) -> list[dict]:
+        """후보에서 n 개를 모은다. 모자라면 아무것도 쓰지 않고 [] (묶음 기록도 그대로).
+        one_quiz_ok: 이 항목 안에서는 같은 퀴즈를 여러 번 써도 된다(연도 영상). 묶음의 다른 항목과는 여전히 겹치지 않는다."""
         got, quizzes, songs = [], set(), set()
         for q in cands:
             quiz, qid, key = q.get("quiz_id"), q.get("question_id"), _song_key(q)
-            if qid in self.qids or quiz in self.quizzes or quiz in quizzes:
+            if qid in self.qids or quiz in self.quizzes or (quiz in quizzes and not one_quiz_ok):
                 continue
             if quiz == self.reserved_quiz and not allow_reserved:
                 continue
@@ -224,7 +225,8 @@ def pick_pack(pool: list[dict], st: PromoState, today: date, suspects: set[str],
         if len(a) == A_PER_DAY:
             break
         fmt = A_FORMATS[(st.next_a + i) % len(A_FORMATS)]
-        got = pack.take(cands, _a_maker(fmt, table), A_QUESTIONS)
+        # 연도 문제는 퀴즈 두 개에 몰려 있어, 연도 영상 하나는 한 퀴즈에서 3문제를 모두 가져와도 된다
+        got = pack.take(cands, _a_maker(fmt, table), A_QUESTIONS, one_quiz_ok=(fmt == "year"))
         if got:
             a.append(AItem(format=fmt, questions=got))
         else:
