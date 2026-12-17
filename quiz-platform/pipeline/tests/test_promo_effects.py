@@ -70,3 +70,26 @@ def test_silhouette_draws_large_question_mark_with_empty_mask():
     out = effects.silhouette(pic, Image.new("L", (400, 600), 0), DISPLAY)
     top = np.asarray(out.crop((0, 0, 400, 180)).convert("L"))
     assert (top < 60).sum() > 800  # 큰 ? 가 위쪽에 그려져야 한다
+
+
+def test_load_cutter_pins_small_model(monkeypatch):
+    import types
+
+    seen = []
+    fake = types.SimpleNamespace(new_session=lambda *a, **k: seen.append((a, k)) or object(), remove=None)
+    monkeypatch.setitem(sys.modules, "rembg", fake)
+    assert effects.load_cutter() is not None
+    assert seen == [((effects.CUTTER_MODEL,), {})]
+    assert effects.CUTTER_MODEL == "isnet-general-use"  # 약 170MB, 기본값(bria 1GB) 대신
+
+
+def test_silhouette_hard_edges_hide_inner_detail():
+    """반투명 마스크 값이 그대로 섞이면 얼굴 윤곽이 비쳐 보인다. 실루엣은 단색이어야 한다."""
+    pic = Image.new("RGB", (200, 200), (0, 0, 0))
+    mask = Image.new("L", (200, 200), 0)
+    ImageDraw.Draw(mask).rectangle((0, 100, 199, 199), fill=90)   # 흐릿한 부분 → 바탕
+    ImageDraw.Draw(mask).rectangle((0, 150, 199, 199), fill=200)  # 진한 부분 → 실루엣
+    out = np.asarray(effects.silhouette(pic, mask, DISPLAY).convert("L")).astype(int)
+    bg = out[120, 100]
+    ink = out[180, 100]
+    assert bg > 150 and ink < 60

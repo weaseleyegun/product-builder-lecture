@@ -49,12 +49,15 @@ def neon(pic: Image.Image, color: tuple, phase: float = 0.0) -> Image.Image:
     return Image.composite(white, out, edge.point(lambda v: int(120 * flicker) if v else 0))
 
 
+CUTTER_MODEL = "isnet-general-use"  # 약 170MB, 애니 그림도 잘 자름. rembg 기본값(bria-rmbg)은 1GB라 쓰지 않는다
+
+
 def load_cutter() -> Cutter | None:
     """rembg 가 있으면 누끼 마스크 함수를, 없으면 None 을 돌려준다."""
     try:
         import rembg
 
-        session = rembg.new_session()
+        session = rembg.new_session(CUTTER_MODEL)
     except Exception:  # 미설치 포함 모든 import 단계 실패
         return None
 
@@ -81,7 +84,9 @@ def silhouette(pic: Image.Image, mask: Image.Image, font_path: Path) -> Image.Im
     grad = np.array((255, 240, 150)) * (1 - y) + np.array((255, 140, 60)) * y
     bg = Image.fromarray((grad * np.ones((1, w, 1))).astype("uint8"))
     ink = Image.new("RGB", (w, h), _INK)
-    m = mask.convert("L").resize((w, h))
+    # 반투명 값을 그대로 쓰면 얼굴·옷 윤곽이 비친다: 단색으로 자르고 가장자리만 살짝 부드럽게
+    m = mask.convert("L").resize((w, h)).point(lambda v: 255 if v > 127 else 0)
+    m = m.filter(ImageFilter.GaussianBlur(1))
     out = Image.composite(ink, bg, m)
     font = ImageFont.truetype(str(font_path), 150)
     ImageDraw.Draw(out).text((w // 2, int(h * 0.14)), "?", font=font, fill=_INK, anchor="mm")
