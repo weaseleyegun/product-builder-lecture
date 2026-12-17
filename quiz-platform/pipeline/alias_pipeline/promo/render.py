@@ -37,12 +37,14 @@ B_QUESTION_TEXT = "이 노래 제목은?"
 
 DEFAULT_FONT = "C:/Windows/Fonts/malgunbd.ttf"
 DEFAULT_EMOJI_FONT = "C:/Windows/Fonts/seguiemj.ttf"
+DEFAULT_DISPLAY_FONT = "C:/Users/main/AppData/Local/Microsoft/Windows/Fonts/Pretendard-Black.otf"
 
 
 @dataclass(frozen=True)
 class Fonts:
     text: Path
     emoji: Path
+    display: Path  # 제목용 굵은 글꼴
 
 
 class RenderResult(BaseModel):
@@ -52,8 +54,12 @@ class RenderResult(BaseModel):
 
 
 def load_fonts(env: Mapping[str, str]) -> Fonts:
-    return Fonts(text=Path(env.get("PROMO_FONT") or DEFAULT_FONT),
-                 emoji=Path(env.get("PROMO_EMOJI_FONT") or DEFAULT_EMOJI_FONT))
+    text = Path(env.get("PROMO_FONT") or DEFAULT_FONT)
+    display = Path(env.get("PROMO_DISPLAY_FONT") or DEFAULT_DISPLAY_FONT)
+    if not display.exists():
+        display = text  # 제목 글꼴이 없으면 본문 글꼴로 대신한다
+    return Fonts(text=text, emoji=Path(env.get("PROMO_EMOJI_FONT") or DEFAULT_EMOJI_FONT),
+                 display=display)
 
 
 # --- 글자 그리기 ---------------------------------------------------------------
