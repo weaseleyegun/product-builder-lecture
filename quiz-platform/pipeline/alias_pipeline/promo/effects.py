@@ -27,11 +27,11 @@ def pixelate(im: Image.Image, block: int) -> Image.Image:
     return small.resize((w, h), Image.NEAREST)
 
 
-def mosaic_block(t: float, dur: float) -> int:
-    """모자이크 블록 크기. t=0 에서 64, t=dur 에서 6, 그 사이는 부드럽게 감소."""
+def mosaic_block(t: float, dur: float, end: int = 6) -> int:
+    """모자이크 블록 크기. t=0 에서 64, t=dur 에서 end(기본 6), 그 사이는 부드럽게 감소."""
     x = 0.0 if dur <= 0 else min(1.0, max(0.0, t / dur))
     eased = 1 - (1 - x) ** 2  # 처음에 빨리 풀리고 끝에 천천히
-    return int(round(64 + (6 - 64) * eased))
+    return int(round(64 + (end - 64) * eased))
 
 
 def neon(pic: Image.Image, color: tuple, phase: float = 0.0) -> Image.Image:

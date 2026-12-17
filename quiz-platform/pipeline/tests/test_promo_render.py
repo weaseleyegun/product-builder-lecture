@@ -300,3 +300,15 @@ def test_fade_style_silhouette_has_no_white_flash(color_images):
     f0 = a_answer_frame("silhouette", qq, FONTS, color_images, THEME, 0.0, mask, style="fade")
     x0, y0, x1, y1 = PHOTO_BOX
     assert np.asarray(f0.crop((x0 + 100, y0 + 100, x1 - 100, y1 - 100))).mean() < 200
+
+
+def test_fade_style_mosaic_stays_blurry_until_the_answer(images):
+    """fade 는 모자이크를 끝까지 굵게 남겨 두었다가 정답에서 한 번에 풀어야 풀리는 맛이 있다."""
+    qq = item("mosaic").questions[0]
+
+    def detail(style):
+        c = render._question_content("mosaic", qq, FONTS, images, THEME, 3.9, None, style)
+        a = np.asarray(c.convert("L")).astype(int)
+        return float(np.abs(np.diff(a, axis=1)).mean())
+
+    assert detail("fade") < detail("shake") * 0.6

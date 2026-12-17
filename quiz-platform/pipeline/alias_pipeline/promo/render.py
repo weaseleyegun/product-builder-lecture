@@ -191,6 +191,7 @@ def shake_offset(t: float, dur: float = A_QUESTION_SHOW) -> int:
 
 REVEALS = ("shake", "fade")
 FADE_SEC = 0.8  # fade: 문제 그림이 정답 사진으로 서서히 바뀌는 시간
+FADE_MOSAIC_END = 22  # fade 의 모자이크는 끝까지 굵게 남겨 두었다가 정답에서 풀린다
 
 
 def reveal_styles(questions: list[dict]) -> list[str]:
@@ -437,9 +438,10 @@ def _need_mask(fmt: str, mask: Image.Image | None) -> None:
 
 
 def _question_content(fmt: str, q: dict, fonts: Fonts, images: dict[str, Path], theme: str, t: float,
-                      mask: Image.Image | None) -> Image.Image:
+                      mask: Image.Image | None, style: str = "shake") -> Image.Image:
     if fmt == "mosaic":
-        return pixelate(_photo(images, q), mosaic_block(t, A_QUESTION_SHOW))
+        end = FADE_MOSAIC_END if style == "fade" else 6
+        return pixelate(_photo(images, q), mosaic_block(t, A_QUESTION_SHOW, end))
     if fmt == "silhouette":
         return _silhouette(images, q, mask, fonts)
     if fmt == "neon":
@@ -453,7 +455,7 @@ def a_question_frame(fmt: str, q: dict, idx: int, count: int, fonts: Fonts, imag
     """문제 화면 한 장. t 는 문제 안 경과 초(0~4). hook 은 첫 문제에만 넘긴다."""
     _need_mask(fmt, mask)
     img = _q_base(fmt, q, idx, count, fonts, theme, hook).copy()
-    content = _question_content(fmt, q, fonts, images, theme, t, mask)
+    content = _question_content(fmt, q, fonts, images, theme, t, mask, style)
     _paste_framed(img, content, shake_offset(t) if style == "shake" else 0)
     th = _theme()
     th.number_badge(img, fonts, idx + 1)
@@ -472,7 +474,7 @@ def a_answer_frame(fmt: str, q: dict, fonts: Fonts, images: dict[str, Path], the
     if style == "fade":
         final = _photo(images, q) if fmt in PHOTO_FORMATS else _text_content(fmt, q, fonts, reveal=True)
         if t < FADE_SEC:
-            last = _question_content(fmt, q, fonts, images, theme, A_QUESTION_SHOW - 1 / FPS, mask)
+            last = _question_content(fmt, q, fonts, images, theme, A_QUESTION_SHOW - 1 / FPS, mask, style)
             k = _ease_out(t / FADE_SEC)
             content = Image.blend(last.convert("RGB"), final.convert("RGB").resize(last.size), k)
         else:
