@@ -6,7 +6,7 @@ from datetime import date
 from pathlib import Path
 
 from alias_pipeline.promo.assets import play_url
-from alias_pipeline.promo.copy import CM_FIT, a_copy, b_copy, cm_copy
+from alias_pipeline.promo.copy import CM_FIT, CM_FIT_FALLBACK, a_copy, b_copy, cm_copy
 from alias_pipeline.promo.pick import PackPlan, song_parts
 
 A_LABEL = {"emoji": "이모지", "chosung": "초성", "mosaic": "모자이크 사진", "year": "발매 연도"}
@@ -93,12 +93,12 @@ def _b_section(plan: PackPlan, today: date, files: dict[str, str]) -> list[str]:
 
 def _cm_section(plan: PackPlan, today: date, files: dict[str, str]) -> list[str]:
     cm = plan.cm
-    c = cm_copy(cm.ref, today)
+    c = cm_copy(cm.ref, today, fallback=cm.fallback)
     url = play_url(cm.questions[0], cm.ref)
     lines = [
         f"## 커뮤니티 글 ({cm.ref})",
         "",
-        f"어울리는 곳: {CM_FIT.get(cm.ref, cm.ref)}",
+        f"어울리는 곳: {CM_FIT_FALLBACK if cm.fallback else CM_FIT.get(cm.ref, cm.ref)}",
         "- 올리기 전에 그 게시판의 홍보 규칙을 확인하세요(홍보 글이 금지된 곳은 건너뛰세요).",
         "- 하루에 한 곳에만 올리고, 같은 사이트에 이틀 연속으로 올리지 마세요.",
         "",

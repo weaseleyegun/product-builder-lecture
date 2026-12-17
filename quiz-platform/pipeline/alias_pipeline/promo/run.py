@@ -220,7 +220,7 @@ def run_promo(deps: PromoDeps, *, runs_dir: Path, run_id: str, force: bool = Fal
                 short.append(f"커뮤니티 {plan.cm.ref}: 카드에 넣을 수 없는 문제 {len(plan.cm.questions) - len(qs)}개를 뺌")
             out = day_dir / "community.png"
             if qs and attempt(out, lambda: render_card(qs, out, fonts, images), "커뮤니티 카드"):
-                made_cm = CmItem(ref=plan.cm.ref, questions=qs)
+                made_cm = CmItem(ref=plan.cm.ref, questions=qs, fallback=plan.cm.fallback)
                 files["community"] = out.name
 
         made = plan.model_copy(update={"a": made_a, "b": made_b, "cm": made_cm})

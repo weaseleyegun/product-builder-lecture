@@ -281,3 +281,15 @@ def test_emoji_table_and_deny_list_are_well_formed():
     deny = load_deny(CONTENT / "deny_artists.json")
     assert deny and all(isinstance(d, str) and d.strip() for d in deny)
     assert not {k[0] for k in keys} & {norm(d) for d in deny}
+
+
+def test_cm_fallback_flag_only_when_anime_titles_run_short():
+    pool = [song(f"s{i}", f"qs{i}", f"가{i} - {t}") for i, t in enumerate(HANGUL_SONGS)]
+    pool += [photo(f"p{i}", f"qp{i}") for i in range(6)]
+    kp = pick_pack(pool, PromoState(next_cm=0), TODAY, set(), set(), [], None)
+    assert kp.cm.fallback is False
+    an = pick_pack(pool, PromoState(next_cm=1), TODAY, set(), set(), [], None)
+    assert an.cm.fallback is True
+    pool += [text_q(f"t{i}", f"qt{i}") for i in range(3)]
+    an2 = pick_pack(pool, PromoState(next_cm=1), TODAY, set(), set(), [], None)
+    assert an2.cm.fallback is False

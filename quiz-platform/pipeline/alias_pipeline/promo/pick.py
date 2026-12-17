@@ -39,6 +39,7 @@ class AItem(BaseModel):
 class CmItem(BaseModel):
     ref: str
     questions: list[dict]
+    fallback: bool = False  # 애니 제목 문제가 모자라 일반 사진 문제로 채운 경우
 
 
 class PackPlan(BaseModel):
@@ -265,6 +266,7 @@ def pick_pack(pool: list[dict], st: PromoState, today: date, suspects: set[str],
     # 커뮤니티: cm_kpop ↔ cm_anime 번갈아
     ref = CM_REFS[st.next_cm % len(CM_REFS)]
     cm_q: list[dict] = []
+    fallback = False
     if ref == "cm_kpop":
         cm_q = pack.take(cands, lambda q: _song_prompt(q, table) if q.get("kind") == "song" else None,
                          CM_QUESTIONS, allow_reserved=True)
@@ -274,7 +276,8 @@ def pick_pack(pool: list[dict], st: PromoState, today: date, suspects: set[str],
                          allow_reserved=True)
         if not cm_q:
             cm_q = pack.take(cands, _mosaic_prompt, CM_QUESTIONS, allow_reserved=True)
-    cm = CmItem(ref=ref, questions=cm_q) if cm_q else None
+            fallback = bool(cm_q)
+    cm = CmItem(ref=ref, questions=cm_q, fallback=fallback) if cm_q else None
     if cm is None:
         short.append(f"커뮤니티 {ref}: 쓸 수 있는 문제가 {CM_QUESTIONS}개 미만")
 

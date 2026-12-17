@@ -11,7 +11,7 @@ A_COPY: dict[str, list[dict]] = {
          "comment": "몇 개 맞히셨어요? 댓글로 알려 주세요. 전체 퀴즈는 여기에서 풀 수 있어요: {url}",
          "tags": ["#Shorts", "#노래퀴즈", "#이모지퀴즈", "#퀴즈"]},
         {"title": "이모지 힌트로 노래 제목 맞히기 | 3문제 도전",
-         "desc": "이모지가 가리키는 노래는 무엇일까요? 3초 안에 떠올려 보세요. 정답은 바로 뒤에 나와요.",
+         "desc": "이모지가 가리키는 노래는 무엇일까요? 4초 안에 떠올려 보세요. 정답은 바로 뒤에 나와요.",
          "comment": "정답 몇 개 맞혔는지 댓글로 남겨 주세요. 더 많은 문제는 여기: {url}",
          "tags": ["#Shorts", "#노래맞추기", "#이모지퀴즈", "#퀴즈"]},
         {"title": "이모지 노래 퀴즈 3문제 🎤 어디까지 맞힐 수 있나요?",
@@ -65,7 +65,7 @@ A_COPY: dict[str, list[dict]] = {
 
 B_COPY: list[dict] = [
     {"title": "이 노래 제목은? 10초 안에 맞혀 보세요 🎵",
-     "desc": "10초 카운트다운 안에 노래 제목을 맞혀 보세요. 영상에 노래를 붙여서 올리면 더 재미있어요. 정답은 10초 뒤에 나와요.",
+     "desc": "10초 카운트다운 안에 노래 제목을 맞혀 보세요. 정답은 10초 뒤에 나와요.",
      "comment": "제목을 아셨나요? 댓글로 남겨 주세요. 전체 퀴즈는 여기: {url}",
      "tags": ["#Shorts", "#노래맞추기", "#노래퀴즈", "#퀴즈"]},
     {"title": "이 노래 뭔지 아세요? 🎤 10초 노래 맞히기",
@@ -97,7 +97,18 @@ CM_COPY: dict[str, list[dict]] = {
     ],
 }
 
+# 애니 제목 문제가 모자라 사진 문제로 채운 경우: 애니·게임·K-POP 이라고 말하지 않는 틀
+CM_FALLBACK_COPY: list[dict] = [
+    {"title": "사진 보고 맞히기 퀴즈 3문제 만들어 봤어요, 풀어 보실래요?",
+     "body": "직접 만든 퀴즈 사이트에서 가져온 사진 문제 3개예요. 이미지를 보고 정답을 댓글로 남겨 주세요.\n\n전체 퀴즈는 여기에서 풀 수 있어요: {url}"},
+    {"title": "사진 퀴즈 3문제, 몇 개 맞힐 수 있나요? (직접 만듦)",
+     "body": "제가 만든 퀴즈 사이트의 문제 중 3개를 골랐어요. 몇 개 맞히셨는지 궁금해요.\n\n더 많은 문제: {url}"},
+    {"title": "이 사진 뭘까요? 맞히기 퀴즈 3문제",
+     "body": "직접 운영하는 퀴즈 사이트 소개를 겸해서 문제 3개를 올려요. 정답은 댓글로 남겨 주세요.\n\n전체 퀴즈: {url}"},
+]
+
 CM_FIT = {"cm_kpop": "K-POP 팬 커뮤니티", "cm_anime": "애니·게임 커뮤니티"}
+CM_FIT_FALLBACK = "일반·자유게시판 커뮤니티"
 
 
 def _rot(items: list, today: date, salt: int = 0):
@@ -112,5 +123,5 @@ def b_copy(today: date, salt: int = 0) -> dict:
     return _rot(B_COPY, today, salt)
 
 
-def cm_copy(ref: str, today: date, salt: int = 0) -> dict:
-    return _rot(CM_COPY[ref], today, salt)
+def cm_copy(ref: str, today: date, salt: int = 0, fallback: bool = False) -> dict:
+    return _rot(CM_FALLBACK_COPY if fallback else CM_COPY[ref], today, salt)

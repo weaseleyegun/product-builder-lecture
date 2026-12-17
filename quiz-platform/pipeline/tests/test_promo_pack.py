@@ -154,3 +154,32 @@ def test_sync_copies_folder_and_survives_missing_root(tmp_path):
     assert (root / "20261217" / "pack.md").read_text(encoding="utf-8") == "v2"
     assert sync_pack(day, None)[0] is None and sync_pack(day, None)[1]
     assert sync_pack(day, tmp_path / "nope") == (None, f"동기화 폴더가 없음: {tmp_path / 'nope'}")
+
+
+def test_decompression_bomb_is_a_failed_fetch_not_an_exception(tmp_path, monkeypatch):
+    http = make_http({"https://x/ok.png": httpx.Response(200, content=png_bytes())})
+
+    def boom(*a, **k):
+        raise Image.DecompressionBombError("too big")
+    monkeypatch.setattr(Image, "open", boom)
+    ok, failed = fetch_images(http, [q("bomb", vid="https://x/ok.png")], tmp_path / "cache")
+    assert ok == {} and failed == ["bomb"]
+
+
+def test_copy_matches_video_timing_and_has_no_operator_notes():
+    from alias_pipeline.promo.render import A_QUESTION_SHOW
+    emoji_text = " ".join(c["desc"] for c in A_COPY["emoji"])
+    assert f"{A_QUESTION_SHOW}초" in emoji_text
+    assert not any("올리면" in c["desc"] for c in B_COPY)
+
+
+def test_cm_fallback_copy_and_fit_are_neutral(tmp_path):
+    from alias_pipeline.promo.copy import CM_FALLBACK_COPY, cm_copy
+    for c in CM_FALLBACK_COPY:
+        assert "애니" not in c["title"] + c["body"] and "게임" not in c["title"] + c["body"]
+    assert cm_copy("cm_anime", TODAY, fallback=True) in CM_FALLBACK_COPY
+    p = plan().model_copy(update={"cm": CmItem(ref="cm_anime", fallback=True,
+                                               questions=[q("9", "q9"), q("10", "q10"), q("11", "q11")])})
+    t = pack_text(tmp_path, p=p)
+    sec = t[t.index("## 커뮤니티 글"):].split("\n## ")[0]
+    assert "애니" not in sec and "게임" not in sec and "ref=cm_anime" in sec

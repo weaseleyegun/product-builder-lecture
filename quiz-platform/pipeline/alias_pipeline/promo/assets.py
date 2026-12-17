@@ -26,7 +26,7 @@ def _open_checked(data: bytes) -> str | None:
             fmt = im.format
             im.verify()
         return _EXT.get(fmt or "")
-    except (UnidentifiedImageError, OSError, SyntaxError, ValueError):
+    except (UnidentifiedImageError, OSError, SyntaxError, ValueError, Image.DecompressionBombError):
         return None
 
 
