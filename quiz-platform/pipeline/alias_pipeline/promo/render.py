@@ -5,6 +5,7 @@
 프레임은 제너레이터로 한 장씩 imageio-ffmpeg(libx264)에 흘려 보낸다(660장을 한꺼번에 들고 있지 않음).
 커뮤니티 카드는 예전 모습(남색 바탕 + 노란 강조) 그대로다.
 """
+import hashlib
 import math
 import time
 from dataclasses import dataclass
@@ -186,6 +187,20 @@ def shake_offset(t: float, dur: float = A_QUESTION_SHOW) -> int:
         return 0
     amp = 3 + 5 * min(1.0, (t - (dur - 3)) / 3)
     return int(round(max(-8.0, min(8.0, amp * math.sin(2 * math.pi * 4 * t)))))
+
+
+REVEALS = ("shake", "fade")
+FADE_SEC = 0.8  # fade: 문제 그림이 정답 사진으로 서서히 바뀌는 시간
+
+
+def reveal_styles(questions: list[dict]) -> list[str]:
+    """문제마다 정답 공개 방식을 정한다: shake(마지막 3초 흔들림+번쩍) / fade(흔들림 없이 서서히 풀림).
+
+    한 영상 안에서는 번갈아 나와 반드시 섞이고, 시작 방식은 첫 문제 id 로 정해져 다시 만들어도 같다.
+    """
+    seed = str(questions[0].get("question_id") if questions else "")
+    start = int(hashlib.md5(seed.encode("utf-8")).hexdigest(), 16) % len(REVEALS)
+    return [REVEALS[(start + i) % len(REVEALS)] for i in range(len(questions))]
 
 
 def _pop(t: float) -> float:
@@ -421,20 +436,25 @@ def _need_mask(fmt: str, mask: Image.Image | None) -> None:
         raise ValueError("silhouette 문제에 오려 낸 마스크가 없음")
 
 
+def _question_content(fmt: str, q: dict, fonts: Fonts, images: dict[str, Path], theme: str, t: float,
+                      mask: Image.Image | None) -> Image.Image:
+    if fmt == "mosaic":
+        return pixelate(_photo(images, q), mosaic_block(t, A_QUESTION_SHOW))
+    if fmt == "silhouette":
+        return _silhouette(images, q, mask, fonts)
+    if fmt == "neon":
+        return _neon(images, q, theme, int(t * 10) % 10)
+    return _text_content(fmt, q, fonts, reveal=False)
+
+
 def a_question_frame(fmt: str, q: dict, idx: int, count: int, fonts: Fonts, images: dict[str, Path],
-                     theme: str, t: float, hook: Hook | None, mask: Image.Image | None = None) -> Image.Image:
+                     theme: str, t: float, hook: Hook | None, mask: Image.Image | None = None,
+                     style: str = "shake") -> Image.Image:
     """문제 화면 한 장. t 는 문제 안 경과 초(0~4). hook 은 첫 문제에만 넘긴다."""
     _need_mask(fmt, mask)
     img = _q_base(fmt, q, idx, count, fonts, theme, hook).copy()
-    if fmt == "mosaic":
-        content = pixelate(_photo(images, q), mosaic_block(t, A_QUESTION_SHOW))
-    elif fmt == "silhouette":
-        content = _silhouette(images, q, mask, fonts)
-    elif fmt == "neon":
-        content = _neon(images, q, theme, int(t * 10) % 10)
-    else:
-        content = _text_content(fmt, q, fonts, reveal=False)
-    _paste_framed(img, content, shake_offset(t))
+    content = _question_content(fmt, q, fonts, images, theme, t, mask)
+    _paste_framed(img, content, shake_offset(t) if style == "shake" else 0)
     th = _theme()
     th.number_badge(img, fonts, idx + 1)
     th.progress_bar(img, fonts, 1 - t / A_QUESTION_SHOW, _seconds_left(A_QUESTION_SHOW, t),
@@ -443,10 +463,21 @@ def a_question_frame(fmt: str, q: dict, idx: int, count: int, fonts: Fonts, imag
 
 
 def a_answer_frame(fmt: str, q: dict, fonts: Fonts, images: dict[str, Path], theme: str, t: float,
-                   mask: Image.Image | None = None) -> Image.Image:
-    """정답 화면 한 장. t 는 0~2. "정답!" 도장이 튀어나오고 정답 글자가 아래에서 올라온다."""
+                   mask: Image.Image | None = None, style: str = "shake") -> Image.Image:
+    """정답 화면 한 장. t 는 0~2. "정답!" 도장이 튀어나오고 정답 글자가 아래에서 올라온다.
+
+    style="fade" 면 번쩍 대신 마지막 문제 그림(모자이크·실루엣·네온·힌트)이 정답으로 서서히 풀린다.
+    """
     img = _a_base(theme).copy()
-    if fmt in PHOTO_FORMATS:
+    if style == "fade":
+        final = _photo(images, q) if fmt in PHOTO_FORMATS else _text_content(fmt, q, fonts, reveal=True)
+        if t < FADE_SEC:
+            last = _question_content(fmt, q, fonts, images, theme, A_QUESTION_SHOW - 1 / FPS, mask)
+            k = _ease_out(t / FADE_SEC)
+            content = Image.blend(last.convert("RGB"), final.convert("RGB").resize(last.size), k)
+        else:
+            content = final
+    elif fmt in PHOTO_FORMATS:
         photo = _photo(images, q)
         if fmt == "silhouette":
             f = int(round(t * FPS))
@@ -587,14 +618,15 @@ def render_a(item, out: Path, fonts: Fonts, images: dict[str, Path], theme: str,
     for m in qmasks:  # 인코딩을 시작하기 전에 확인해 반쯤 쓴 파일을 만들지 않는다
         _need_mask(fmt, m)
     _cache.clear()
+    styles = reveal_styles(qs)
 
     def frames():
-        for i, (q, m) in enumerate(zip(qs, qmasks)):
+        for i, (q, m, st) in enumerate(zip(qs, qmasks, styles)):
             for f in range(A_QUESTION_SHOW * FPS):
                 yield a_question_frame(fmt, q, i, len(qs), fonts, images, theme, f / FPS,
-                                       hook if i == 0 else None, m)
+                                       hook if i == 0 else None, m, st)
             for f in range(A_ANSWER_SEC * FPS):
-                yield a_answer_frame(fmt, q, fonts, images, theme, f / FPS, m)
+                yield a_answer_frame(fmt, q, fonts, images, theme, f / FPS, m, st)
         yield from _hold(end_question_frame(fonts, theme), END_SEC)
         yield from _hold(outro_frame(fonts, theme), END_SEC)  # 첫 화면과 같은 테마 → 반복 재생이 이어짐
 

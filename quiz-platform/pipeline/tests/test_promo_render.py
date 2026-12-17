@@ -174,7 +174,7 @@ def test_hook_only_on_first_question(tmp_path, images, monkeypatch):
     seen: list[tuple[int, bool]] = []
     blank = Image.new("RGB", (W, H))
 
-    def spy(fmt, qq, idx, count, fonts, imgs, theme, t, hk, mask=None):
+    def spy(fmt, qq, idx, count, fonts, imgs, theme, t, hk, mask=None, style="shake"):
         seen.append((idx, hk is not None))
         return blank  # 그리기는 다른 테스트가 본다(여기선 호출만 기록해 빠르게)
 
@@ -265,3 +265,38 @@ def test_very_long_answer_stays_inside_frame(images, fmt):
     for fr in frames:
         assert fr.size == (W, H)
         assert _sides_untouched(fr, THEME)  # 좌우 여백에 글자가 닿지 않는다
+
+
+def _detail(img: Image.Image) -> float:
+    a = np.asarray(img.crop(PHOTO_BOX).convert("L")).astype(int)
+    return float(np.abs(np.diff(a, axis=1)).mean())
+
+
+def test_reveal_styles_mix_within_one_video():
+    qs = item("mosaic").questions
+    styles = render.reveal_styles(qs)
+    assert len(styles) == 3 and set(styles) == {"shake", "fade"}
+    assert render.reveal_styles(qs) == styles  # 같은 문제면 늘 같은 순서(다시 만들어도 같은 영상)
+
+
+def test_fade_style_question_does_not_shake(images):
+    qq = item("chosung").questions[0]
+    a = a_question_frame("chosung", qq, 0, 3, FONTS, images, THEME, 3.5, None, style="fade").crop(PHOTO_BOX)
+    b = a_question_frame("chosung", qq, 0, 3, FONTS, images, THEME, 3.9, None, style="fade").crop(PHOTO_BOX)
+    assert np.array_equal(np.asarray(a), np.asarray(b))
+    s = a_question_frame("chosung", qq, 0, 3, FONTS, images, THEME, 3.9, None, style="shake").crop(PHOTO_BOX)
+    assert not np.array_equal(np.asarray(a), np.asarray(s))
+
+
+def test_fade_style_mosaic_dissolves_into_photo(images):
+    qq = item("mosaic").questions[0]
+    d = [_detail(a_answer_frame("mosaic", qq, FONTS, images, THEME, t, style="fade")) for t in (0.0, 0.3, 1.0)]
+    assert d[0] < d[1] < d[2]
+
+
+def test_fade_style_silhouette_has_no_white_flash(color_images):
+    qq = item("silhouette").questions[0]
+    mask = MASKS[qq["video_id"]]
+    f0 = a_answer_frame("silhouette", qq, FONTS, color_images, THEME, 0.0, mask, style="fade")
+    x0, y0, x1, y1 = PHOTO_BOX
+    assert np.asarray(f0.crop((x0 + 100, y0 + 100, x1 - 100, y1 - 100))).mean() < 200
