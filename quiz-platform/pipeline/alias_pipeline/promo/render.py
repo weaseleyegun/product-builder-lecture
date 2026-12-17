@@ -18,7 +18,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from pydantic import BaseModel
 
-from .effects import cover, mosaic_block, neon, pixelate, silhouette
+from .effects import Dolly, cover, mosaic_block, neon, pixelate, silhouette
 from .hooks import BOTTOMS, Hook
 from .pick import PHOTO_FORMATS
 
@@ -189,19 +189,36 @@ def shake_offset(t: float, dur: float = A_QUESTION_SHOW) -> int:
     return int(round(max(-8.0, min(8.0, amp * math.sin(2 * math.pi * 4 * t)))))
 
 
-REVEALS = ("shake", "fade")
+REVEALS = ("shake", "fade", "zoom3d")
 FADE_SEC = 0.8  # fade: 문제 그림이 정답 사진으로 서서히 바뀌는 시간
-FADE_MOSAIC_END = 22  # fade 의 모자이크는 끝까지 굵게 남겨 두었다가 정답에서 풀린다
+FADE_MOSAIC_END = 22  # fade·zoom3d 의 모자이크는 끝까지 굵게 남겨 두었다가 정답에서 풀린다
+ZOOM_DISSOLVE_SEC = 0.3  # zoom3d: 문제 그림이 사진으로 빠르게 바뀌는 시간(그 뒤로 카메라가 움직임)
+ZOOM_SCALE, ZOOM_SHIFT = 1.12, 0.04  # zoom3d 끝 배율, 가장 가까운 곳의 옆 이동(사진 폭 비율)
+CALM = ("fade", "zoom3d")  # 문제 화면에서 흔들지 않는 방식
 
 
-def reveal_styles(questions: list[dict]) -> list[str]:
-    """문제마다 정답 공개 방식을 정한다: shake(마지막 3초 흔들림+번쩍) / fade(흔들림 없이 서서히 풀림).
+def reveal_styles(questions: list[dict], has_depth: list[bool] | None = None) -> list[str]:
+    """문제마다 정답 공개 방식을 정한다: shake(마지막 3초 흔들림+번쩍) / fade(흔들림 없이 서서히 풀림)
+    / zoom3d(깊이 지도로 카메라가 다가가는 3D 줌, 깊이 지도가 있는 문제만).
 
     한 영상 안에서는 번갈아 나와 반드시 섞이고, 시작 방식은 첫 문제 id 로 정해져 다시 만들어도 같다.
+    깊이 지도가 하나도 없으면 예전과 똑같이 shake/fade 만 번갈아 쓴다.
     """
+    has = list(has_depth or [False] * len(questions))
+    cycle = REVEALS if any(has) else REVEALS[:2]
     seed = str(questions[0].get("question_id") if questions else "")
-    start = int(hashlib.md5(seed.encode("utf-8")).hexdigest(), 16) % len(REVEALS)
-    return [REVEALS[(start + i) % len(REVEALS)] for i in range(len(questions))]
+    start = int(hashlib.md5(seed.encode("utf-8")).hexdigest(), 16) % len(cycle)
+    styles = [cycle[(start + i) % len(cycle)] for i in range(len(questions))]
+    for i, st in enumerate(styles):
+        if st != "zoom3d" or has[i]:
+            continue
+        # 깊이 지도가 없는 칸: 깊이 있는 다른 칸과 바꾸고, 그럴 칸이 없으면 덜 쓰인 shake/fade 로
+        j = next((j for j, h in enumerate(has) if h and styles[j] != "zoom3d"), None)
+        if j is not None:
+            styles[i], styles[j] = styles[j], "zoom3d"
+        else:
+            styles[i] = min(("shake", "fade"), key=styles.count)
+    return styles
 
 
 def _pop(t: float) -> float:
@@ -440,7 +457,7 @@ def _need_mask(fmt: str, mask: Image.Image | None) -> None:
 def _question_content(fmt: str, q: dict, fonts: Fonts, images: dict[str, Path], theme: str, t: float,
                       mask: Image.Image | None, style: str = "shake") -> Image.Image:
     if fmt == "mosaic":
-        end = FADE_MOSAIC_END if style == "fade" else 6
+        end = FADE_MOSAIC_END if style in CALM else 6
         return pixelate(_photo(images, q), mosaic_block(t, A_QUESTION_SHOW, end))
     if fmt == "silhouette":
         return _silhouette(images, q, mask, fonts)
@@ -464,14 +481,44 @@ def a_question_frame(fmt: str, q: dict, idx: int, count: int, fonts: Fonts, imag
     return img
 
 
+def _dolly(images, q, depth: Image.Image) -> Dolly:
+    path = images[q["video_id"]]
+
+    def make():
+        bw, bh = _box_size()
+        with Image.open(path) as im:
+            size = im.size
+        # 원본에서 만든 깊이 지도를 사진과 같은 방식으로 잘라 틀에 맞춘다
+        d = cover(depth.convert("L").resize(size, Image.BILINEAR), bw, bh)
+        return Dolly(_photo(images, q), d, ZOOM_SCALE, ZOOM_SHIFT)
+    return _cached(("dolly", str(path), id(depth)), make)
+
+
+def _zoom3d_content(fmt, q, fonts, images, theme, t, mask, depth) -> Image.Image:
+    """zoom3d 정답 그림: 0.3초 동안 마지막 문제 그림이 사진으로 빠르게 바뀌고, 2초 내내 카메라가 다가간다."""
+    p = 0.5 - 0.5 * math.cos(math.pi * min(1.0, t / A_ANSWER_SEC))   # 천천히 시작해 천천히 멈춤
+    moving = _dolly(images, q, depth).frame(p)
+    if t >= ZOOM_DISSOLVE_SEC:
+        return moving
+    last = _question_content(fmt, q, fonts, images, theme, A_QUESTION_SHOW - 1 / FPS, mask, "zoom3d")
+    return Image.blend(last.convert("RGB"), moving, _ease_out(t / ZOOM_DISSOLVE_SEC))
+
+
 def a_answer_frame(fmt: str, q: dict, fonts: Fonts, images: dict[str, Path], theme: str, t: float,
-                   mask: Image.Image | None = None, style: str = "shake") -> Image.Image:
+                   mask: Image.Image | None = None, style: str = "shake",
+                   depth: Image.Image | None = None) -> Image.Image:
     """정답 화면 한 장. t 는 0~2. "정답!" 도장이 튀어나오고 정답 글자가 아래에서 올라온다.
 
     style="fade" 면 번쩍 대신 마지막 문제 그림(모자이크·실루엣·네온·힌트)이 정답으로 서서히 풀린다.
+    style="zoom3d" 면 문제 그림이 빠르게 사진으로 바뀐 뒤 깊이 지도(depth)로 3D 줌을 한다(사진 형식만).
+    깊이 지도가 없거나 글자 형식이면 fade 로 그린다.
     """
     img = _a_base(theme).copy()
-    if style == "fade":
+    if style == "zoom3d" and (depth is None or fmt not in PHOTO_FORMATS):
+        style = "fade"
+    if style == "zoom3d":
+        content = _zoom3d_content(fmt, q, fonts, images, theme, t, mask, depth)
+    elif style == "fade":
         final = _photo(images, q) if fmt in PHOTO_FORMATS else _text_content(fmt, q, fonts, reveal=True)
         if t < FADE_SEC:
             last = _question_content(fmt, q, fonts, images, theme, A_QUESTION_SHOW - 1 / FPS, mask, style)
@@ -612,23 +659,29 @@ def _hold(img: Image.Image, seconds: int):
 
 
 def render_a(item, out: Path, fonts: Fonts, images: dict[str, Path], theme: str, hook: Hook,
-             masks: dict[str, Image.Image] | None = None) -> RenderResult:
-    """A 영상 22초: 문제(4초)+정답(2초) x3 → 끝 질문 2초 → 아웃트로 2초. masks 키는 video_id."""
+             masks: dict[str, Image.Image] | None = None,
+             depths: dict[str, Image.Image] | None = None) -> RenderResult:
+    """A 영상 22초: 문제(4초)+정답(2초) x3 → 끝 질문 2초 → 아웃트로 2초. masks·depths 키는 video_id.
+
+    depths(사진 형식만)에 깊이 지도가 있는 문제는 정답 공개에 3D 줌(zoom3d)이 섞일 수 있다.
+    """
     fmt, qs = item.format, item.questions
     masks = masks or {}
     qmasks = [masks.get(q.get("video_id")) for q in qs]
     for m in qmasks:  # 인코딩을 시작하기 전에 확인해 반쯤 쓴 파일을 만들지 않는다
         _need_mask(fmt, m)
+    depths = depths or {}
+    qdepths = [depths.get(q.get("video_id")) if fmt in PHOTO_FORMATS else None for q in qs]
     _cache.clear()
-    styles = reveal_styles(qs)
+    styles = reveal_styles(qs, [d is not None for d in qdepths])
 
     def frames():
-        for i, (q, m, st) in enumerate(zip(qs, qmasks, styles)):
+        for i, (q, m, st, dp) in enumerate(zip(qs, qmasks, styles, qdepths)):
             for f in range(A_QUESTION_SHOW * FPS):
                 yield a_question_frame(fmt, q, i, len(qs), fonts, images, theme, f / FPS,
                                        hook if i == 0 else None, m, st)
             for f in range(A_ANSWER_SEC * FPS):
-                yield a_answer_frame(fmt, q, fonts, images, theme, f / FPS, m, st)
+                yield a_answer_frame(fmt, q, fonts, images, theme, f / FPS, m, st, dp)
         yield from _hold(end_question_frame(fonts, theme), END_SEC)
         yield from _hold(outro_frame(fonts, theme), END_SEC)  # 첫 화면과 같은 테마 → 반복 재생이 이어짐
 

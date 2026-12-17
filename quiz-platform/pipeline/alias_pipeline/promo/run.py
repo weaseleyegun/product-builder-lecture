@@ -17,8 +17,8 @@ from ..auto.run import StepFailed
 from ..generate.state import _write_atomic, load_state as load_gen_state
 from .assets import _safe, fetch_images
 from .bgm import add_bgm, list_tracks, pick_track
-from .effects import cutout_ok
 from .hooks import hook_for, real_rate
+from .models import best_mask, quiz_type
 from .pack import sync_pack, write_pack
 from .pick import PHOTO_FORMATS, REUSE_DAYS, AItem, CmItem, PackPlan, load_deny, load_emoji_table, pick_pack
 from .render import A_Q_SEC, END_SEC, load_fonts, render_a, render_b, render_card
@@ -39,6 +39,7 @@ class PromoDeps(Protocol):
     def scrub(self, text: str) -> str: ...
     def promo_env(self) -> dict[str, str]: ...   # PROMO_FONT, PROMO_EMOJI_FONT, PROMO_SYNC_DIR, PROMO_AUTO_UPLOAD (환경변수 → .dev.vars)
     # 선택: youtube() — 자동 업로드용 YouTube 서비스(브라우저 로그인 없이). 없으면 자동 업로드를 하지 않는다.
+    # 선택: cutter() — 누끼 함수 (모델 이름, 사진) -> 마스크, depth() — 깊이 함수 사진 -> 깊이 지도. 없으면 None.
 
 
 class PromoSummary(BaseModel):
@@ -227,42 +228,69 @@ def run_promo(deps: PromoDeps, *, runs_dir: Path, run_id: str, force: bool = Fal
                 short.append(scrub(f"{label} 만들기 실패: {type(e).__name__}: {e}")[:300])
                 return False
 
-        cutter_box: list = []   # 누끼 함수는 무거워 한 번만(처음 필요할 때) 불러온다
+        loaded: dict[str, Any] = {}   # 누끼·깊이 함수는 무거워 한 번만(처음 필요할 때) 불러온다
 
-        def get_cutter():
-            if not cutter_box:
+        def model(kind: str):
+            if kind not in loaded:
+                factory = getattr(deps, kind, None)
                 try:
-                    cutter_box.append(deps.cutter())
+                    loaded[kind] = factory() if factory else None
                 except Exception:  # noqa: BLE001
-                    cutter_box.append(None)
-            return cutter_box[0]
+                    loaded[kind] = None
+            return loaded[kind]
+
+        def cached_png(path: Path) -> Image.Image | None:
+            if not path.exists():
+                return None
+            try:
+                with Image.open(path) as im:
+                    return im.convert("L")
+            except Exception:  # noqa: BLE001 — 깨진 캐시는 다시 만든다
+                return None
 
         def silhouette_masks(it: AItem) -> dict[str, Image.Image] | None:
-            """문제마다 원본 사진에서 오린 마스크(video_id 키). 하나라도 못 쓰면 None. 캐시: .cache/<id>.mask.png"""
+            """문제마다 원본 사진에서 오린 마스크(video_id 키). 하나라도 못 쓰면 None. 캐시: .cache/<id>.mask.png
+
+            퀴즈 종류(애니·사람·일반)별 후보 모델을 모두 돌려 점수가 가장 높은 마스크를 쓴다."""
             masks: dict[str, Image.Image] = {}
             for q in it.questions:
                 cache = cache_dir / f"{_safe(q['question_id'])}.mask.png"
-                m = None
-                if cache.exists():
-                    try:
-                        with Image.open(cache) as im:
-                            m = im.convert("L")
-                    except Exception:  # noqa: BLE001 — 깨진 캐시는 다시 만든다
-                        m = None
+                m = cached_png(cache)
                 if m is None:
-                    cut = get_cutter()
+                    cut = model("cutter")
                     if cut is None:
                         return None
                     try:
                         with Image.open(by_qid[q["question_id"]]) as im:
-                            m = cut(im.convert("RGB")).convert("L")
-                        if not cutout_ok(m):
+                            got = best_mask(cut, im.convert("RGB"), quiz_type(q.get("quiz_title")))
+                        if got is None:
                             return None
+                        m = got[1]
                         m.save(cache, "PNG")
                     except Exception:  # noqa: BLE001
                         return None
                 masks[q["video_id"]] = m
             return masks
+
+        def depth_maps(it: AItem) -> dict[str, Image.Image]:
+            """사진 문제마다 원본 사진의 깊이 지도(video_id 키). 못 만든 문제는 빠진다(그 문제는 3D 줌 없음).
+            캐시: .cache/<id>.depth.png"""
+            out: dict[str, Image.Image] = {}
+            for q in it.questions:
+                cache = cache_dir / f"{_safe(q['question_id'])}.depth.png"
+                d = cached_png(cache)
+                if d is None:
+                    fn = model("depth")
+                    if fn is None:
+                        return out
+                    try:
+                        with Image.open(by_qid[q["question_id"]]) as im:
+                            d = fn(im.convert("RGB")).convert("L")
+                        d.save(cache, "PNG")
+                    except Exception:  # noqa: BLE001
+                        continue
+                out[q["video_id"]] = d
+            return out
 
         # A 영상: 만든 순서대로 A1, A2 (실패한 자리는 다음 영상이 쓴다)
         made_a: list[AItem] = []
@@ -284,8 +312,9 @@ def run_promo(deps: PromoDeps, *, runs_dir: Path, run_id: str, force: bool = Fal
                         s.notes.append("A silhouette: 실루엣 오려 내기 실패 → 모자이크로 대신")
                         it = it.model_copy(update={"format": "mosaic"})
                 final[0] = it
+                depths = depth_maps(it) if it.format in PHOTO_FORMATS else None
                 theme, hook = theme_for(today, k), hook_for(it.format, today, k, real_rate(it.questions[0]))
-                render_a(it, out, fonts, images, theme, hook, masks)
+                render_a(it, out, fonts, images, theme, hook, masks, depths=depths)
 
             ok = attempt(out, draw_a, f"A {it.format} 영상")
             it = final[0]

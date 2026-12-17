@@ -113,6 +113,7 @@ K-POP부터 추억의 가요, 애니 OST까지 매일 한 곡씩!
 | `PROMO_FONT` | 영상·카드 글꼴(굵은 한글) | `C:/Windows/Fonts/malgunbd.ttf` |
 | `PROMO_DISPLAY_FONT` | 제목·숫자·배지용 굵은 제목 글꼴(Pretendard Black). 파일이 없으면 `PROMO_FONT` 로 대신한다 | `C:/Users/main/AppData/Local/Microsoft/Windows/Fonts/Pretendard-Black.otf` |
 | `PROMO_EMOJI_FONT` | 이모지 글꼴 | `C:/Windows/Fonts/seguiemj.ttf` |
+| `PROMO_MODEL_DIR` | 누끼(birefnet-lite)·깊이(Depth Anything V2 small) ONNX 모델 폴더. 아래 "누끼·깊이 모델" 참고 | `~/.quizrank-models` |
 
 글꼴 파일은 저장소에 넣지 않는다.
 
@@ -127,18 +128,52 @@ A 영상(퀴즈랭크 Quiz-Rank)은 하루 2편, 사진 형식 1개 + 글자 형
 | 모자이크 | 큰 모자이크가 4초 동안 점점 선명해진다 |
 | 이모지 · 초성 · 발매 연도 | 글자 문제 |
 
+정답 공개 방식은 한 영상 안에서 문제마다 번갈아 섞인다(시작 방식은 첫 문제 id 로 정해져 다시 만들어도 같다).
+
+| 방식 | 문제 화면 | 정답 화면(2초) |
+|---|---|---|
+| 흔들기(shake) | 마지막 3초 동안 사진 틀이 흔들린다 | 번쩍 하고 사진이 나온다 |
+| 서서히(fade) | 흔들지 않는다. 모자이크는 끝까지 굵게 남는다 | 0.8초 동안 문제 그림이 사진으로 풀린다 |
+| 3D 줌(zoom3d) | fade 와 같다 | 0.3초 만에 사진으로 바뀐 뒤, 카메라가 다가가며(1.00→1.12배) 옆으로 살짝 움직인다. 가까운 곳이 먼 곳보다 더 많이 움직여(최대 사진 폭의 4%) 입체처럼 보인다 |
+
+3D 줌은 **사진 형식(실루엣·네온·모자이크)에서 깊이 지도가 있는 문제만** 쓴다. 깊이 모델이 없거나 실패하면 그 문제는 흔들기/서서히로 대신하고 알림은 남기지 않는다. 글자 형식은 흔들기/서서히만 쓴다.
+
 영상은 30fps 이고, 첫 화면에 형식별 자극 문구와 알약(정답률 또는 "찐팬만 아는 문제" 등)이 붙는다. 정답률은 플레이 30회 이상으로 실제 집계된 문제만 보여 준다. 배경 색 테마는 날마다 돌아간다.
 
 ### 실루엣 → 모자이크 대체
 
 실루엣은 사진에서 주인공만 오려 내야(누끼) 한다. 아래 중 하나라도 해당하면 **같은 문제로 모자이크 영상**을 만들고, 실행 요약의 notes(디스코드 알림)에 `A silhouette: 실루엣 오려 내기 실패 → 모자이크로 대신` 한 줄을 남긴다. 실행 자체는 성공으로 친다.
 
-- rembg 가 설치되어 있지 않다(기본 상태).
-- 3문제 중 하나라도 오려 내기가 실패하거나, 오려 낸 면적이 사진의 5% 미만 또는 85% 초과다(쓸 수 없는 결과).
+- 누끼 모델이 하나도 없다(rembg·onnxruntime 미설치, 모델 파일 없음).
+- 3문제 중 하나라도 후보 모델이 모두 실패하거나, 모두 오려 낸 면적이 사진의 5% 미만 또는 85% 초과다(쓸 수 없는 결과).
 
-오려 낸 결과는 `docs/private/promo/.cache/<문제id>.mask.png` 에 저장되어 다음에 다시 쓴다.
+오려 낸 결과는 `docs/private/promo/.cache/<문제id>.mask.png` 에, 깊이 지도는 `.cache/<문제id>.depth.png` 에 저장되어 다음에 모델을 돌리지 않고 다시 쓴다. 모델을 바꾼 뒤 다시 고르게 하려면 그 파일을 지운다.
 
-### rembg 선택 설치 (운영자 승인 필요)
+### 누끼·깊이 모델
+
+모두 이 PC 에 이미 받아 둔 파일만 쓴다. 실행 중에 **아무것도 내려받지 않는다**(파일이 없으면 그 모델은 건너뛴다). CPU 로 돈다.
+
+| 모델 | 용도 | 위치 | 크기·속도(이 PC) |
+|---|---|---|---|
+| `isnet-general-use` | 누끼(일반, 애니 그림에 강함) | `~/.rembg/models/isnet-general-use/` (rembg) | 약 170MB |
+| `isnet-anime` | 누끼(애니) | `~/.rembg/models/isnet-anime/` (rembg) | 약 170MB |
+| `u2net_human_seg` | 누끼(사람) | `~/.rembg/models/u2net_human_seg/` (rembg) | 약 170MB |
+| `birefnet-lite` | 누끼(사람·사물, 가장 또렷함) | `<PROMO_MODEL_DIR>/birefnet-lite/model_fp16.onnx` | 사진 1장 10~22초 |
+| `depth-anything-v2-small` | 깊이 지도(3D 줌) | `<PROMO_MODEL_DIR>/depth-anything-v2-small/model_fp16.onnx` | 사진 1장 약 1초 |
+
+`bria-rmbg`(1GB)와 `u2net` 은 폴더에 있어도 쓰지 않는다. `PROMO_MODEL_DIR` 의 기본값은 `~/.quizrank-models` 다.
+
+퀴즈 제목으로 사진 종류를 정하고, 종류별 후보 모델을 모두 돌려 점수가 가장 높은 마스크를 쓴다.
+
+| 종류 | 퀴즈 제목 | 후보 모델(순서) |
+|---|---|---|
+| 애니 | "애니" 가 들어감 | isnet-general-use, isnet-anime |
+| 사람 | "아이돌", "K-POP", "축구 스타", "얼굴" 중 하나가 들어감 | birefnet-lite, u2net_human_seg, isnet-general-use |
+| 일반 | 그 밖(동물·음식·명소·그림) | birefnet-lite, isnet-general-use |
+
+점수 = 또렷함(아주 어둡거나 아주 밝은 픽셀 비율) - 가장자리 닿음(사진 테두리 1px 중 주인공으로 본 비율). 흰 면적이 5~85% 밖인 마스크는 점수 없이 버린다. 예: 애니 그림에서 isnet-anime 는 화면 전체를 주인공으로 봐서 버려지고, birefnet-lite 는 흰 바탕까지 주인공으로 봐 테두리에 닿아 점수가 낮다. 모델 이름은 알림에 남기지 않는다(샘플 렌더러가 출력한다).
+
+### rembg 선택 설치 (운영자 승인 필요, 이 PC 는 설치됨)
 
 rembg 는 선택 사항이다. 없어도 모든 기능이 돌고 실루엣만 모자이크로 바뀐다. 실루엣을 쓰려면 운영자 승인 뒤에 설치한다.
 
@@ -147,7 +182,7 @@ cd pipeline
 .venv\Scripts\pip install -r requirements-promo-extra.txt
 ```
 
-- 처음 쓸 때 모델 `isnet-general-use`(약 170MB)를 인터넷에서 한 번 내려받는다(사용자 폴더 `~/.rembg/models/` 에 저장). 그 뒤에는 네트워크가 필요 없다.
+- 홍보 코드는 모델을 내려받지 않는다. 위 표의 모델 파일은 운영자 승인 뒤 미리 받아 둔다(이 PC 는 받아 둠).
 - 설치 후 서비스(8765)를 다시 시작해야 반영된다.
 - 지우려면 `pip uninstall rembg`. 지워도 영상은 계속 만들어진다(모자이크로 대체).
 
@@ -162,6 +197,8 @@ cd pipeline
 
 - `--photos` 폴더에는 jpg·png·webp 그림이 1장 이상 있어야 한다(3장 권장). 결과 파일은 `A_silhouette.mp4`, `A_neon.mp4`, ... `B.mp4`.
 - 누끼를 쓸 수 없으면 실루엣 샘플은 `A_silhouette-as-mosaic.mp4` 로 나온다(운영과 같은 대체 규칙).
+- 운영과 같은 누끼 고르기·깊이 지도를 쓰고, 사진마다 종류·후보 점수·이긴 모델·걸린 시간을 출력한다.
+- 사진 종류는 `--types kurumi=anime,svt=people` (파일 이름 앞부분=anime|people|general)로 정한다. 없으면 파일 이름에 든 낱말(kurumi·anime → 애니, svt·idol·people → 사람)로, 그것도 없으면 일반으로 본다.
 - 편마다 렌더 시간을 출력한다. 목표: A 180초 이하, B 120초 이하. `--date` 로 테마·문구를 고정할 수 있다.
 - 저장 폴더는 `docs/private/promo/samples/` 처럼 git 에 올라가지 않는 곳을 쓴다.
 
