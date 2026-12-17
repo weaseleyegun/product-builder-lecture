@@ -18,10 +18,10 @@
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="오늘의 퀴즈 플레이 | Quiz-Rank.com">
     <meta name="twitter:description" content="정답 해설이 있는 퀴즈를 풀어 보세요. Quiz-Rank.com에서 무료로 플레이할 수 있습니다.">
-    <title>오늘의 퀴즈 플레이 | Quiz-Rank.com</title>
+    <title>퀴즈 플레이 | Quiz-Rank.com</title>
     <meta name="description" content="정답 해설이 있는 퀴즈를 풀어 보세요. Quiz-Rank.com에서 무료로 플레이할 수 있습니다.">
     <link rel="preconnect" href="https://quiz-platform-worker.rlaehrjs03.workers.dev" crossorigin>
-    <link rel="stylesheet" href="style.css?v=20261019a">
+    <link rel="stylesheet" href="style.css?v=20261217a">
     <meta name="google-adsense-account" content="ca-pub-7525260897274073">
     <!-- Favicon (Browser Tab Icon) -->
     <link rel="icon"
@@ -95,10 +95,26 @@
             cursor: pointer;
         }
 
-        .btn-option:hover {
-            border-color: var(--primary-color);
-            background: rgba(76, 110, 245, 0.05);
+        @media (hover: hover) {
+            .btn-option:hover {
+                border-color: var(--primary-color);
+                background: rgba(76, 110, 245, 0.05);
+            }
         }
+
+        /* 객관식 결과 글자 안내 */
+        #mc-feedback {
+            margin: 1rem 0 0;
+            font-size: 1.15rem;
+            font-weight: 800;
+            text-align: center;
+        }
+
+        #mc-feedback.is-correct { color: var(--accent); }
+        #mc-feedback.is-wrong { color: var(--secondary-color); }
+
+        /* 버튼 글자가 단어 중간에서 끊기지 않게 */
+        .media-controls button { white-space: nowrap; }
 
         .btn-option.correct {
             background: var(--accent);
@@ -145,6 +161,12 @@
             #round-buttons {
                 grid-template-columns: repeat(3, 1fr) !important;
             }
+
+            .media-controls { gap: 0.5rem !important; }
+            .media-controls button { padding: 0.5rem 0.9rem !important; font-size: 0.95rem; }
+
+            #multi-nickname { width: 100% !important; }
+            #multi-room-wrap { max-width: none !important; }
         }
 
         /* Round Selection Buttons */
@@ -225,11 +247,11 @@
                         </p>
                         <div
                             style="display: flex; gap: 1rem; align-items: center; justify-content: center; flex-wrap: wrap;">
-                            <input type="text" id="multi-nickname" placeholder="내 닉네임" value="" maxlength="20"
+                            <input type="text" id="multi-nickname" placeholder="내 닉네임" aria-label="내 닉네임" value="" maxlength="20"
                                 style="padding: 0.8rem; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-color); color: var(--text-color); font-size: 1rem; width: 150px;">
 
-                            <div style="display: flex; align-items: center; gap: 0.5rem; flex: 1; max-width: 250px;">
-                                <input type="text" id="multi-room-code" placeholder="방 코드 (선택)"
+                            <div id="multi-room-wrap" style="display: flex; align-items: center; gap: 0.5rem; flex: 1 1 220px; min-width: 220px; max-width: 250px;">
+                                <input type="text" id="multi-room-code" placeholder="방 코드 (선택)" aria-label="방 코드"
                                     style="padding: 0.8rem; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-color); color: var(--text-color); font-size: 1rem; width: 100%;">
                                 <button class="btn-primary" onclick="manualJoinRoom()"
                                     style="padding: 0.8rem; white-space: nowrap;">방 입장</button>
@@ -305,8 +327,8 @@
                 <!-- Quiz Play Area (hidden until round selected) -->
                 <div id="quiz-wrapper" class="quiz-container" style="display: none;">
                     <div class="score-board">
-                        <span id="question-counter">Question 1/3</span>
-                        <span id="score-display">Score: 0</span>
+                        <span id="question-counter">1 / 5번 문제</span>
+                        <span id="score-display">점수 0</span>
                     </div>
 
                     <div class="yt-placeholder">
@@ -365,6 +387,7 @@
                 <a href="about.html">서비스 소개</a>
                 <a href="terms.html">이용약관</a>
                 <a href="privacy.html">개인정보처리방침</a>
+                <a href="ad-inquiry.html">광고 문의</a>
                 <a href="copyright.html">저작권 신고</a>
             </div>
         </div>
@@ -379,7 +402,7 @@
     <script src="js/utils/streak.js?v=20261017s"></script>
     <script src="js/utils/share.js?v=20261017s"></script>
     <script src="js/utils/answer-match.js?v=20261215b"></script>
-    <script src="js/quiz.js?v=20261019a"></script>
+    <script src="js/quiz.js?v=20261217a"></script>
     <script>
         function setInputMode(mode) {
             if (typeof currentMode !== 'undefined') {

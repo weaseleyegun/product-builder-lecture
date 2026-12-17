@@ -100,7 +100,7 @@ test('게임 시작: 모두 방장이 보낸 같은 문제를 같은 순서로 �
     for (const p of [host, a, b]) {
         assert.equal(p.visible('multiplayer-lobby'), false);
         assert.equal(p.visible('quiz-wrapper'), true);
-        assert.equal(counter(p), 'Question 1 / 5');
+        assert.equal(counter(p), '1 / 5번 문제');
         assert.equal(p.options().length, 4);
     }
     // 같은 문제가 같은 보기로 나온다
@@ -183,7 +183,7 @@ test('방장이 다음 문제를 누르면 모두 같은 번호의 문제로 넘
     await host.settle();
 
     for (const p of [host, a]) {
-        assert.equal(counter(p), 'Question 2 / 5');
+        assert.equal(counter(p), '2 / 5번 문제');
         assert.equal(p.get('currentQuestionIndex'), 1);
         assert.equal(p.get('roundWinnerDetected'), false, '새 문제에서는 승자 표시가 지워진다');
         assert.equal(p.get('answersThisRound.size'), 0);
@@ -458,7 +458,7 @@ test('한 명만 영상 재생 오류가 나면 모두 같은 문제를 건너�
     for (const p of all) {
         assert.deepEqual(ids(p), before.slice(1), '모두 같은 문제가 빠졌다');
         assert.equal(p.get('currentQuestionIndex'), 0);
-        assert.equal(counter(p), 'Question 1 / 4');
+        assert.equal(counter(p), '1 / 4번 문제');
         assert.equal(p.get('activeQuizData[currentQuestionIndex].id'), before[1], '이제 다음 문제가 첫 문제다');
     }
     assert.equal(server.broadcasts('SKIP_QUESTION').length, 1);
@@ -468,7 +468,7 @@ test('한 명만 영상 재생 오류가 나면 모두 같은 문제를 건너�
     await host.settle();
     host.click('next-btn');
     await host.settle();
-    for (const p of all) { assert.equal(counter(p), 'Question 2 / 4'); assert.equal(p.get('activeQuizData[currentQuestionIndex].id'), before[2]); }
+    for (const p of all) { assert.equal(counter(p), '2 / 4번 문제'); assert.equal(p.get('activeQuizData[currentQuestionIndex].id'), before[2]); }
     assert.equal(b.get('myUser.score'), 10, '건너뛴 문제는 점수에 영향이 없고, 다음 문제부터 정상 진행');
     noErrors(server, host, a, b);
 });
@@ -525,7 +525,7 @@ test('마지막 문제에서 오류가 나면 모두 결과 화면으로 간다'
     const { host, all } = await videoRoom(server, { guests: 1, n: 5 });
     // 4문제를 정답으로 넘기고 마지막 문제로
     for (let i = 0; i < 4; i++) { host.click(host.correctOption()); await host.settle(); host.click('next-btn'); await host.settle(); }
-    assert.equal(counter(host), 'Question 5 / 5');
+    assert.equal(counter(host), '5 / 5번 문제');
     host.run('onPlayerError({ data: 150 })');
     await host.settle();
     for (const p of all) { assert.equal(p.$('quiz-result').style.display, 'block'); assert.equal(ids(p).length, 4); }

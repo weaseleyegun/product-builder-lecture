@@ -36,7 +36,7 @@ function normalizeTitle(title) {
 async function fetchQuizData() {
     try {
         var response = await fetch(API_BASE_URL + '/api/quiz-play?id=' + rawQuizId + '&limit=100');
-        if (!response.ok) throw new Error('API request failed');
+        if (!response.ok) { var httpErr = new Error('API request failed'); httpErr.status = response.status; throw httpErr; }
 
         var data = await response.json();
         quizTitle = data.quiz.title || '노래 맞추기 퀴즈';
@@ -125,13 +125,27 @@ async function fetchQuizData() {
             var count = parseInt(btn.getAttribute('data-count'));
             if (count > allQuizQuestions.length) {
                 btn.classList.add('disabled');
+                btn.disabled = true;
                 btn.title = '문제 수가 부족합니다 (' + allQuizQuestions.length + '문제 보유)';
             }
         });
 
     } catch (error) {
         console.error('퀴즈 데이터 로드 실패:', error);
-        document.getElementById('round-quiz-title').innerText = '⚠️ 서버에서 데이터를 불러올 수 없습니다.';
+        var missing = error && (error.status === 404 || error.status === 400);
+        document.getElementById('round-heading').innerText = missing ? '🔍 퀴즈를 찾을 수 없어요' : '⚠️ 퀴즈를 불러오지 못했어요';
+        document.getElementById('round-quiz-title').innerText = missing
+            ? '주소가 잘못되었거나, 삭제·비공개로 바뀐 퀴즈예요.'
+            : '잠시 뒤 다시 시도해 주세요. 문제가 계속되면 다른 퀴즈를 먼저 즐겨 보세요.';
+        // 시작할 수 없으니 모드·라운드 버튼을 숨기고 목록으로 가는 길을 보여 준다
+        Array.prototype.forEach.call(document.getElementById('round-select').children, function (el) {
+            if (el.id !== 'round-heading' && el.id !== 'round-quiz-title') el.style.display = 'none';
+        });
+        var back = document.createElement('p');
+        back.style.cssText = 'margin-top:1.2rem;display:flex;gap:0.6rem;justify-content:center;flex-wrap:wrap;';
+        back.innerHTML = '<a class="btn-primary" href="/quiz-list" style="text-decoration:none;">퀴즈 목록 보기</a>' +
+            (missing ? '' : '<button class="btn-secondary" type="button" onclick="location.reload()">다시 시도</button>');
+        document.getElementById('round-select').appendChild(back);
     }
 }
 
@@ -200,7 +214,7 @@ function ensureRevealFrame(imagePlayer) {
         frame.appendChild(mask);
         var canvas = document.createElement('canvas');
         canvas.id = 'image-mosaic';
-        canvas.style.cssText = 'display: none; width: 100%; max-height: 520px; object-fit: contain; margin: 0 auto;';
+        canvas.style.cssText = 'display: none; width: 100%; max-height: min(520px, 42vh); object-fit: contain; margin: 0 auto;';
         frame.appendChild(canvas);
     }
     return frame;
@@ -325,9 +339,28 @@ function setupImageQuestion(imagePlayer, question) {
     var frame = ensureRevealFrame(imagePlayer);
     frame.style.display = 'block';
     var hud = ensureTimeHud();
+    imageReady = false;
+    imageFailed = false;
+    imagePlayer.alt = '퀴즈 사진';
+    imagePlayer.onerror = function () {
+        if (imageReady) return;
+        imageReady = true;
+        imageFailed = true;
+        stopRevealTimer();
+        hud.style.display = 'block';
+        hud.dataset.low = '1';
+        document.getElementById('time-hud-label').textContent = '⚠️ 사진을 불러오지 못했어요. 이 문제는 점수 없이 넘어가요';
+        document.getElementById('time-hud-points').textContent = '';
+        setAnswerLock(false);
+    };
     if (revealCfg) {
         // 사진이 화면에 보이는 순간부터 시간을 잰다
         imagePlayer.onload = function () {
+            if (!imageReady) {
+                imageReady = true;
+                setAnswerLock(false);
+                document.getElementById('time-hud-label').textContent = '⏱ 지금 맞히면';
+            }
             if (!revealCfg || revealStage >= Reveal.FULL) return;
             applyRevealStage();
             if (!revealTimer) startRevealTimer();
@@ -336,15 +369,20 @@ function setupImageQuestion(imagePlayer, question) {
         applyRevealStage();
         hud.style.display = 'block';
         hud.dataset.low = '0';
-        document.getElementById('time-hud-label').textContent = '⏱ 지금 맞히면';
+        document.getElementById('time-hud-label').textContent = '⏳ 사진 불러오는 중…';
         revealElapsed = 0;
         renderTimeHud();
         if (imagePlayer.complete && imagePlayer.naturalWidth) imagePlayer.onload();
     } else {
-        imagePlayer.onload = null;
+        imagePlayer.onload = function () {
+            if (imageReady) return;
+            imageReady = true;
+            setAnswerLock(false);
+        };
         imagePlayer.src = question.videoId;
         imagePlayer.style.filter = 'none';
         hud.style.display = 'none';
+        if (imagePlayer.complete && imagePlayer.naturalWidth) imagePlayer.onload();
     }
 }
 
@@ -386,6 +424,44 @@ function setVideoCover(on) {
     }
     cover.style.display = on ? 'flex' : 'none';
     if (on) cover.classList.remove('playing');   // 새 문제는 재생이 시작되면 다시 움직인다
+    maskPlayerTitle();
+}
+
+// YouTube 플레이어는 iframe 제목에 영상 제목(=정답)을 넣는다. 가림막이 있는 동안에는 화면 읽기 프로그램에도 정답이 드러나지 않게 숨긴다.
+function maskPlayerTitle() {
+    var frame = (player && typeof player.getIframe === 'function') ? player.getIframe() : document.querySelector('.yt-placeholder iframe');
+    if (!frame) return;
+    var cover = document.getElementById('video-cover');
+    var covered = !!cover && cover.style.display !== 'none';
+    if (covered) {
+        frame.setAttribute('title', '퀴즈 음악 플레이어');
+        frame.setAttribute('aria-hidden', 'true');
+        frame.setAttribute('tabindex', '-1');
+    } else {
+        frame.setAttribute('title', 'YouTube 동영상 플레이어');
+        frame.removeAttribute('aria-hidden');
+        frame.removeAttribute('tabindex');
+    }
+}
+
+// 새 문제·결과를 띄울 때, 그 내용이 화면 위로 벗어나 있으면(고정 헤더 아래까지) 끌어올린다. 아래로는 내리지 않는다.
+function revealOnScreen(el, always) {
+    if (!el || typeof el.getBoundingClientRect !== 'function' || typeof window.scrollTo !== 'function') return;
+    try {
+        var header = document.querySelector('header.navbar');
+        var offset = (header && getComputedStyle(header).position !== 'static' ? header.getBoundingClientRect().height : 0) + 8;
+        var top = el.getBoundingClientRect().top;
+        if (always || top < offset) window.scrollTo(0, Math.max(0, (window.scrollY || 0) + top - offset));
+    } catch (e) { /* 화면 이동 실패는 게임 진행에 영향 없음 */ }
+}
+
+// 사진이 화면에 뜨기 전에는 답을 고를 수 없게 한다(타임어택 0초 만점 방지)
+var imageReady = true;
+var imageFailed = false;
+function setAnswerLock(locked) {
+    document.querySelectorAll('#options-container .btn-option').forEach(function (b) { b.disabled = locked; });
+    var sub = document.getElementById('submit-subjective');
+    if (sub) sub.disabled = locked;
 }
 
 // 문제 진행 막대
@@ -420,7 +496,7 @@ function loadQuestion(index) {
     var question = activeQuizData[index];
 
     // Update UI headers
-    document.getElementById('question-counter').innerText = 'Question ' + (index + 1) + ' / ' + activeQuizData.length;
+    document.getElementById('question-counter').innerText = (index + 1) + ' / ' + activeQuizData.length + '번 문제';
     updateQuestionProgress(index, activeQuizData.length);
     document.getElementById('question-title').innerText = question.title;
     document.getElementById('next-btn').style.display = 'none';
@@ -430,6 +506,10 @@ function loadQuestion(index) {
     var isImage = !isText && question.videoId.startsWith('http');
     var oldExplanation = document.getElementById('answer-explanation');
     if (oldExplanation) oldExplanation.remove();
+    var oldFeedback = document.getElementById('mc-feedback');
+    if (oldFeedback) oldFeedback.remove();
+    imageReady = true;    // 사진 문제면 setupImageQuestion 에서 다시 false 로 바꾼다
+    imageFailed = false;
     var ytBox = document.querySelector('.yt-placeholder');
     if (ytBox) ytBox.style.display = isText ? 'none' : '';
     document.getElementById('question-title').innerText = isText
@@ -442,7 +522,7 @@ function loadQuestion(index) {
             title: question.isYear ? '❓ 발매 연도를 맞춰보세요!' : '❓ 노래 제목을 맞춰보세요!',
             artist: 'Quiz-Rank.com',
             album: '힌트를 확인하려면 정답을 선택하세요',
-            artwork: [{ src: 'https://quizrank.pages.dev/favicon.ico', sizes: '128x128', type: 'image/x-icon' }]
+            artwork: [{ src: 'https://quiz-rank.com/og-image.png', sizes: '512x512', type: 'image/png' }]
         });
     }
 
@@ -458,7 +538,7 @@ function loadQuestion(index) {
         if (!imagePlayer) {
             imagePlayer = document.createElement('img');
             imagePlayer.id = 'image-player';
-            imagePlayer.style = 'display: none; max-width: 100%; max-height: 520px; border-radius: 12px; margin: 0 auto; object-fit: contain; width: 100%; padding: 0;';
+            imagePlayer.style = 'display: none; max-width: 100%; max-height: min(520px, 42vh); border-radius: 12px; margin: 0 auto; object-fit: contain; width: 100%; padding: 0;';
             playerDiv.parentNode.insertBefore(imagePlayer, playerDiv.nextSibling);
         }
 
@@ -507,7 +587,7 @@ function loadQuestion(index) {
         optionsContainer.style.display = 'block';
 
         var inputHtml = '<div style="display: flex; gap: 1rem; max-width: 500px; margin: 0 auto; flex-direction: column;">';
-        inputHtml += '<input type="text" id="subjective-input" placeholder="' + (question.isYear ? '발매 연도(예: 2015)를 입력해 주세요' : '정답을 입력해 주세요 (줄임말·한글 발음도 인정돼요)') + '" style="padding: 1rem; font-size: 1.2rem; border-radius: 12px; border: 2px solid var(--border-color); background: var(--card-bg); color: var(--text-color); outline: none;" autocomplete="off" autocapitalize="off" spellcheck="false">';
+        inputHtml += '<input type="text" id="subjective-input" placeholder="' + (question.isYear ? '발매 연도(예: 2015)를 입력해 주세요' : '정답을 입력해 주세요 (줄임말·한글 발음도 인정돼요)') + '"' + (question.isYear ? ' inputmode="numeric"' : '') + ' aria-label="정답 입력" style="padding: 1rem; font-size: 1.2rem; border-radius: 12px; border: 2px solid var(--border-color); background: var(--card-bg); color: var(--text-color); outline: none;" autocomplete="off" autocapitalize="off" spellcheck="false">';
         inputHtml += '<button id="submit-subjective" class="btn-primary large" onclick="checkSubjectiveAnswer()">정답 제출</button>';
         inputHtml += '<p id="subjective-feedback" style="display: none; font-size: 1.2rem; font-weight: 800; margin-top: 1rem;"></p>';
         inputHtml += '</div>';
@@ -555,7 +635,15 @@ function loadQuestion(index) {
             startSeconds: question.startSeconds,
             endSeconds: question.endSeconds
         });
+        maskPlayerTitle();
     }
+
+    // 사진이 아직 안 떴으면 답을 고를 수 없게 잠근다
+    if (isImage && !imageReady) setAnswerLock(true);
+
+    // 새 문제의 사진·재생 버튼·질문이 화면 위로 벗어나 있으면 끌어올린다(타임어택이 보이지 않는 곳에서 흐르지 않게)
+    revealOnScreen(isImage ? (document.getElementById('time-hud') || document.getElementById('image-frame'))
+        : (isText ? document.getElementById('question-title') : document.querySelector('.media-controls')));
 }
 
 // Handle YouTube player errors (embed blocked, deleted, etc.)
@@ -587,6 +675,7 @@ function onPlayerError(event) {
 
 // Auto-play video when ready
 function onPlayerReady(event) {
+    maskPlayerTitle();
     event.target.playVideo();
 }
 
@@ -595,6 +684,7 @@ function onPlayerStateChange(event) {
     var question = activeQuizData[currentQuestionIndex];
     var vc = document.getElementById('video-cover');
     if (vc) vc.classList.toggle('playing', event.data == YT.PlayerState.PLAYING);
+    maskPlayerTitle();   // 새 영상을 불러오면 YouTube 가 제목을 다시 넣는다
     if (event.data == YT.PlayerState.PLAYING) {
         var duration = question.endSeconds - question.startSeconds;
         clearTimeout(playTimer);
@@ -609,9 +699,9 @@ function onPlayerStateChange(event) {
 // Common logic after user answers (either multiple choice or subjective)
 function showAnswerResult(isCorrect) {
     stopRevealTimer();   // 타임어택: 정답을 고른 순간까지 걸린 시간을 고정한다
-    if (isCorrect) {
+    if (isCorrect && !imageFailed) {
         score += revealCfg ? Reveal.timePoints(revealElapsed) : 100;
-        document.getElementById('score-display').innerText = 'Score: ' + score;
+        document.getElementById('score-display').innerText = '점수 ' + score;
         popScore();
     }
 
@@ -643,7 +733,7 @@ function showAnswerResult(isCorrect) {
         navigator.mediaSession.metadata = new MediaMetadata({
             title: extractTitle(currentQuestion.answer),
             artist: '정답 확인 완료',
-            artwork: [{ src: 'https://quizrank.pages.dev/favicon.ico', sizes: '128x128', type: 'image/x-icon' }]
+            artwork: [{ src: 'https://quiz-rank.com/og-image.png', sizes: '512x512', type: 'image/png' }]
         });
     }
 
@@ -732,6 +822,21 @@ function handleAnswer(btnElement, isCorrect) {
             allBtns[correctIdx].classList.add('correct');
         }
     }
+
+    // 색만으로 알리지 않고 글자로도 알린다(화면 읽기 프로그램은 aria-live 로 읽는다)
+    var q = activeQuizData[currentQuestionIndex];
+    var right = q.options.find(function (o) { return o.isCorrect; });
+    var fb = document.getElementById('mc-feedback');
+    if (!fb) {
+        fb = document.createElement('p');
+        fb.id = 'mc-feedback';
+        fb.setAttribute('role', 'status');
+        fb.setAttribute('aria-live', 'polite');
+        var oc = document.getElementById('options-container');
+        oc.parentNode.insertBefore(fb, oc.nextSibling);
+    }
+    fb.className = isCorrect ? 'is-correct' : 'is-wrong';
+    fb.textContent = isCorrect ? '✅ 정답입니다!' : '❌ 아쉬워요! 정답: ' + (right ? (q.isText ? right.text : extractTitle(right.text)) : '');
 
     if (typeof multiplayerSendAnswer === 'function') {
         multiplayerSendAnswer(isCorrect);
@@ -831,6 +936,7 @@ function showResult() {
     document.getElementById('quiz-wrapper').style.display = 'none';
     var resultDiv = document.getElementById('quiz-result');
     resultDiv.style.display = 'block';
+    revealOnScreen(resultDiv, true);
     document.getElementById('final-score').innerText = score;
 
     // Show correct/incorrect summary

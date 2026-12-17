@@ -34,7 +34,7 @@ async function initSetup() {
     document.getElementById('setup-screen').style.display = 'block';
 
     if (!worldcupId) {
-        titleEl.innerText = '잘못된 접근입니다.';
+        showSetupError('주소가 잘못되었어요.', '월드컵 목록에서 다시 골라 주세요.');
         return;
     }
 
@@ -42,7 +42,7 @@ async function initSetup() {
 
     try {
         var response = await fetch(API_BASE_URL + '/api/worldcup-play?id=' + worldcupId);
-        if (!response.ok) throw new Error('API Request Failed');
+        if (!response.ok) { var httpErr = new Error('API Request Failed'); httpErr.status = response.status; throw httpErr; }
 
         var data = await response.json();
         var worldcupInfo = data.worldcup;
@@ -84,14 +84,34 @@ async function initSetup() {
         }
     } catch (e) {
         console.error('데이터 로드 실패', e);
-        titleEl.innerText = '데이터 로딩 오류 발생';
+        if (e && (e.status === 404 || e.status === 400)) showSetupError('월드컵을 찾을 수 없어요', '주소가 잘못되었거나, 삭제·비공개로 바뀐 월드컵이에요.');
+        else showSetupError('월드컵을 불러오지 못했어요', '잠시 뒤 다시 시도해 주세요.', true);
     }
+}
+
+// 시작할 수 없을 때: 강수 선택·시작 버튼을 숨기고 목록으로 가는 길을 보여 준다
+function showSetupError(title, sub, canRetry) {
+    var screen = document.getElementById('setup-screen');
+    document.getElementById('setup-title').innerText = '🔍 ' + title;
+    Array.prototype.forEach.call(screen.children, function (el) {
+        if (el.id !== 'setup-title') el.style.display = 'none';
+    });
+    var p = document.createElement('p');
+    p.style.cssText = 'color: var(--text-muted); margin: 0.6rem 0 1.4rem;';
+    p.textContent = sub;
+    var links = document.createElement('p');
+    links.style.cssText = 'display:flex;gap:0.6rem;justify-content:center;flex-wrap:wrap;';
+    links.innerHTML = '<a class="btn-primary" href="/worldcup-list" style="text-decoration:none;">월드컵 목록 보기</a>' +
+        (canRetry ? '<button class="btn-secondary" type="button" onclick="location.reload()">다시 시도</button>' : '');
+    screen.appendChild(p);
+    screen.appendChild(links);
 }
 
 // Start the tournament game
 window.startGame = function () {
     var selectEl = document.getElementById('round-select');
     var selectedLimit = parseInt(selectEl.value, 10);
+    if (!(selectedLimit >= 4) || fetchedDataset.length < selectedLimit) return;   // 후보가 없으면 시작하지 않는다
 
     document.getElementById('setup-screen').style.display = 'none';
     document.getElementById('game-screen').style.display = 'block';
@@ -142,9 +162,17 @@ function textCardUri(name) {
 }
 
 function showContender(imgEl, item) {
+    imgEl.alt = item.name || '';
     if (item.img) {
         if (window.SafeImageLoader) SafeImageLoader.load(imgEl, item.img, item.name);
-        else imgEl.src = item.img;
+        else {
+            // 새 사진이 뜰 때까지 흐리게 보여 이전 후보 사진과 헷갈리지 않게 한다
+            imgEl.style.transition = 'opacity 0.2s ease';
+            imgEl.style.opacity = '0.25';
+            imgEl.onload = imgEl.onerror = function () { imgEl.style.opacity = '1'; };
+            imgEl.src = item.img;
+            if (imgEl.complete && imgEl.naturalWidth) imgEl.style.opacity = '1';
+        }
     } else {
         imgEl.src = textCardUri(item.name);
         imgEl.style.opacity = '1';
@@ -174,7 +202,11 @@ function renderMatch() {
 }
 
 // Handle user's contender selection
+var pickLocked = false;   // 연달아 두 번 누르면 다음 대결을 보지도 못하고 넘어가는 것을 막는다
 window.selectContender = function (selectedIndex) {
+    if (pickLocked || !currentRound.length) return;
+    pickLocked = true;
+    setTimeout(function () { pickLocked = false; }, 350);
     var winner = currentRound[currentMatchIndex + selectedIndex];
     nextRound.push(winner);
     currentMatchIndex += 2;
@@ -214,6 +246,15 @@ function wcShareMsg(msg) { var f = document.getElementById('share-feedback'); if
 window.shareResult = function () { QRShare.nativeShare(worldcupShareData(), wcShareMsg); };
 window.copyShareLink = function () { QRShare.copyLink(worldcupShareData(), wcShareMsg); };
 window.shareToTwitter = function () { QRShare.twitter(worldcupShareData()); };
+
+// 키보드: 후보 카드에서 Enter·스페이스로 고른다
+document.addEventListener('keydown', function (e) {
+    var el = e.target;
+    if (!el || !el.classList || !el.classList.contains('contender')) return;
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    el.click();
+});
 
 // Initialize on page load
 document.addEventListener('DOMContentLoaded', function () {
