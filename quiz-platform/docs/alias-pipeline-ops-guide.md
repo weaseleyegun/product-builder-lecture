@@ -30,7 +30,7 @@
 4. 안전장치를 통과하면 HIGH 만 운영에 반영(`scripts/alias_apply.mjs`), 되돌리기 SQL 을 만들고, 반영 결과를 다시 읽어 검증한다(`scripts/alias_verify.mjs`).
 5. 영상 문제의 **정답-영상 점검**: 영상 제목·채널을 가져와(`scripts/answer_audit.mjs`) 정답과 맞는지 보고, 애매한 것만 LLM 이 판정한다. 하루 최대 2,000문제, 같은 문제는 30일마다 다시 본다. 이 단계는 DB 를 고치지 않고 의심 목록만 만든다.
 6. 결과를 `runs.jsonl`·`report.md` 에 기록하고, n8n 이 요약을 디스코드로 보낸다.
-7. (P6) 별칭 실행과 생성 알림이 끝나면 n8n 이 `POST /promo` 를 보내 홍보 묶음(영상·커뮤니티 카드·`pack.md`)을 만들고 디스코드에 알린다. 홍보가 실패해도 위 1~6 의 기록은 바뀌지 않는다. 자세한 것은 `docs/p6-marketing-ops-guide.md`.
+7. (P6) 별칭 실행과 생성 알림이 끝나면 n8n 이 `POST /promo` 를 보내 홍보 묶음(영상·커뮤니티 카드·`pack.md`)을 만들고 디스코드에 알린다. 홍보가 실패해도 위 1~6 의 기록은 바뀌지 않는다. 자세한 것은 `docs/p6-marketing-ops-guide.md`. 새 영상 형식(실루엣·네온), rembg 선택 설치(`pip install -r pipeline/requirements-promo-extra.txt`, 운영자 승인 필요, 모델 첫 내려받기 약 170MB), 실루엣→모자이크 대체와 샘플 영상 만드는 법(`python -m alias_pipeline.promo.samples`)도 그 문서에 있다.
 
 n8n 흐름: `별칭 실행 → 디스코드 알림 → 생성(/generate) → 디스코드 알림 → 홍보(/promo) → 디스코드 알림`
 
@@ -68,6 +68,7 @@ Ollama 가 `127.0.0.1:11434` 에만 열려 있는지 확인: `netstat -ano | fin
 | `PROMO_BGM_DIR` | (선택) A 영상 배경음악 곡 폴더. 비밀값은 아니다. 기본 `docs/private/promo/bgm` |
 | `PROMO_AUTO_UPLOAD` | (선택) `1` 이면 홍보 묶음 뒤 A1·A2 를 퀴즈랭크 Quiz-Rank 에 자동 업로드(예약 공개). 비밀값은 아니다. 로그인 토큰은 `docs/private/youtube/token.json` |
 | `PROMO_FONT` | (선택) P6 영상 글꼴 경로. 기본 `C:/Windows/Fonts/malgunbd.ttf` |
+| `PROMO_DISPLAY_FONT` | (선택) P6 영상 제목 글꼴 경로(굵은 한글). 기본 `C:/Users/main/AppData/Local/Microsoft/Windows/Fonts/Pretendard-Black.otf`, 파일이 없으면 `PROMO_FONT` 로 대신 |
 | `PROMO_EMOJI_FONT` | (선택) P6 이모지 글꼴 경로. 기본 `C:/Windows/Fonts/seguiemj.ttf` |
 | `GEMINI_API_KEY` | (선택) P5 퀴즈 생성용 Gemini 키. `.dev.vars` 대신 저장소 위 폴더의 `.env`(products/.env)에 두어도 된다. 없으면 생성도 Ollama 로 돈다(8장) |
 

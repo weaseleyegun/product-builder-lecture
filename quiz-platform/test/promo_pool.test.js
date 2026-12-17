@@ -34,6 +34,16 @@ test('toPoolQ keeps slug and play_count', () => {
     assert.equal(p.kind, 'song');
     assert.deepEqual(p.options, [{ text: 'A - B', isCorrect: true }]);
 });
+test('toPoolQ carries correct_rate, null when missing', () => {
+    const q = { id: 'q1', quiz_id: 'qz1', answer: 'x' };
+    assert.equal(toPoolQ(q, { ...quiz, correct_rate: 12.5 }).correct_rate, 12.5);
+    assert.equal(toPoolQ(q, quiz).correct_rate, null);
+});
+test('toPoolQ carries game_count (finished games), null when missing', () => {
+    const q = { id: 'q1', quiz_id: 'qz1', answer: 'x' };
+    assert.equal(toPoolQ(q, { ...quiz, game_count: 31 }).game_count, 31);
+    assert.equal(toPoolQ(q, quiz).game_count, null);
+});
 test('toPoolQ nulls missing fields', () => {
     const p = toPoolQ({ id: 'q2', quiz_id: 'qz1', answer: 'x' }, { id: 'qz1', title: 't' });
     assert.equal(p.quiz_slug, null);

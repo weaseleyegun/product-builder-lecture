@@ -4,7 +4,7 @@ from pathlib import Path
 
 from alias_pipeline.promo.chosung import chosung
 from alias_pipeline.promo.pick import (
-    A_FORMATS, CM_REFS, REUSE_DAYS, PackPlan, eligible, load_deny, load_emoji_table, pick_pack,
+    A_FORMATS, CM_REFS, PHOTO_FORMATS, REUSE_DAYS, PackPlan, eligible, load_deny, load_emoji_table, pick_pack,
 )
 from alias_pipeline.promo.state import PromoState, load_state, save_state
 from alias_pipeline.text import norm
@@ -107,21 +107,22 @@ def test_eligible_drops_suspects_and_denied_artists():
 # --- pick_pack -------------------------------------------------------------
 
 def test_pick_rotates_a_formats_and_advances_two():
-    plan = pick_pack(big_pool(), PromoState(next_a=3), TODAY, set(), set(), TABLE, None)
-    assert A_FORMATS == ("emoji", "chosung", "mosaic", "year")
-    assert [i.format for i in plan.a] == ["year", "emoji"]
+    plan = pick_pack(big_pool(), PromoState(next_a=5), TODAY, set(), set(), TABLE, None)
+    assert A_FORMATS == ("silhouette", "emoji", "neon", "chosung", "mosaic", "year")
+    assert PHOTO_FORMATS == ("silhouette", "neon", "mosaic")
+    assert [i.format for i in plan.a] == ["year", "silhouette"]
     assert all(len(i.questions) == 3 for i in plan.a)
-    assert plan.next_a == 5
+    assert plan.next_a == 7
     plan0 = pick_pack(big_pool(), PromoState(next_a=0), TODAY, set(), set(), TABLE, None)
-    assert [i.format for i in plan0.a] == ["emoji", "chosung"]
+    assert [i.format for i in plan0.a] == ["silhouette", "emoji"]
     assert plan0.short == []
 
 
 def test_lead_format_differs_next_day_when_formats_were_skipped():
-    # 노래 문제가 없어 emoji·chosung 을 못 만드는 날: 첫날은 mosaic 이 첫 자리
+    # 노래 문제가 없어 emoji·chosung 을 못 만드는 날: 첫날은 silhouette 이 첫 자리
     pool = [photo(f"p{i}", f"qp{i}") for i in range(12)] + [year(f"y{i}", f"qy{i}", title=f"곡{i}") for i in range(12)]
     day1 = pick_pack(pool, PromoState(next_a=0), TODAY, set(), set(), TABLE, None)
-    assert [i.format for i in day1.a] == ["mosaic", "year"]
+    assert [i.format for i in day1.a] == ["silhouette", "neon"]
     used = {q["question_id"]: TODAY.isoformat() for i in day1.a for q in i.questions}
     day2 = pick_pack(pool, PromoState(next_a=day1.next_a, used=used), TODAY + timedelta(days=1),
                      set(), set(), TABLE, None)
@@ -131,7 +132,7 @@ def test_lead_format_differs_next_day_when_formats_were_skipped():
 def test_pick_skips_exhausted_format_and_notes_short():
     used = {f"e{i}": (TODAY - timedelta(days=3)).isoformat() for i in range(len(EMOJI_SONGS))}
     plan = pick_pack(big_pool(), PromoState(next_a=0, used=used), TODAY, set(), set(), TABLE, None)
-    assert [i.format for i in plan.a] == ["chosung", "mosaic"]
+    assert [i.format for i in plan.a] == ["silhouette", "chosung"]  # 사진이 4장뿐이라 neon 은 못 만든다
     assert any("emoji" in s for s in plan.short)
 
 
@@ -144,7 +145,7 @@ def test_pick_never_takes_two_questions_from_one_quiz_in_a_pack():
     for i in range(6):
         pool.append(photo(f"p{i}", f"quizP{i // 3}"))
         pool.append(year(f"y{i}", f"quizY{i % 2}", title=f"곡{i}"))
-    for next_a in range(4):
+    for next_a in range(6):
         plan = pick_pack(pool, PromoState(next_a=next_a), TODAY, set(), set(), TABLE, None)
         # 항목(영상·B 곡·커뮤니티)끼리는 퀴즈가 겹치지 않고, 연도 영상만 안에서 한 퀴즈를 여러 번 쓸 수 있다
         groups = [{q["quiz_id"] for q in i.questions} for i in plan.a] + [{q["quiz_id"]} for q in plan.b]
@@ -165,7 +166,7 @@ def test_year_video_may_use_one_quiz_for_all_three():
     pool = [year(f"y{i}", "qyear", title=f"곡{i}") for i in range(4)] + [year("y9", "qyear", title="곡9")]
     pool += [song(f"h{i}", f"qh{i}", f"가수{i} - {t}") for i, t in enumerate(HANGUL_SONGS)]
     pool += [song("same", "qyear", "가수 - 같은 퀴즈 노래")]  # 같은 퀴즈의 노래는 다른 항목에 못 들어간다
-    plan = pick_pack(pool, PromoState(next_a=3, used=used), TODAY, set(), set(), [], None)
+    plan = pick_pack(pool, PromoState(next_a=5, used=used), TODAY, set(), set(), [], None)
     item = plan.a[0]
     assert item.format == "year"
     assert {q["quiz_id"] for q in item.questions} == {"qyear"}
@@ -179,7 +180,7 @@ def test_non_year_formats_never_take_two_questions_from_one_quiz():
     pool = [song(f"h{i}", "oneQuiz", f"가수{i} - {t}") for i, t in enumerate(HANGUL_SONGS)]
     pool += [song(f"e{i}", "oneQuizE", f"{a} - {t}") for i, (a, t) in enumerate(EMOJI_SONGS)]
     pool += [photo(f"p{i}", "onePhotoQuiz") for i in range(6)]
-    for next_a in range(3):  # emoji, chosung, mosaic
+    for next_a in range(6):
         plan = pick_pack(pool, PromoState(next_a=next_a), TODAY, set(), set(), TABLE, None)
         assert plan.a == [], (next_a, plan.a)
 
@@ -189,7 +190,7 @@ def test_chosung_format_excludes_songs_without_hangul_title():
             song("x3", "qx3", "정답에 대시가 없는 노래"), song("x4", "qx4", "가수 - 아주 NICE"),
             song("x5", "qx5", "가수 - You Are My Everything l 태양의 후예 OST"),
             song("k1", "qk1", "가 - 벚꽃 엔딩"), song("k2", "qk2", "나 - 좋은 날"), song("k3", "qk3", "다 - 봄날 (Spring Day)")]
-    plan = pick_pack(pool, PromoState(next_a=1), TODAY, set(), set(), [], None)
+    plan = pick_pack(pool, PromoState(next_a=3), TODAY, set(), set(), [], None)
     chos = [i for i in plan.a if i.format == "chosung"]
     assert len(chos) == 1
     assert sorted(q["question_id"] for q in chos[0].questions) == ["k1", "k2", "k3"]
@@ -204,7 +205,7 @@ def test_year_prompt_uses_the_question_options():
             year("y1", "q1", title="A"), year("y2", "q2", title="B"),
             year("bad1", "q3", opts=("2009", "2010", "2011")),  # 보기가 4개가 아님
             {**year("bad2", "q4"), "explanation": "발매 연도는 2009년입니다."}]  # 해설을 읽을 수 없음
-    plan = pick_pack(pool, PromoState(next_a=3), TODAY, set(), set(), [], None)
+    plan = pick_pack(pool, PromoState(next_a=5), TODAY, set(), set(), [], None)
     item = plan.a[0]
     assert item.format == "year"
     by = {q["question_id"]: q for q in item.questions}
@@ -229,14 +230,14 @@ def test_cm_alternates_and_anime_falls_back_to_photo():
     # A(초성 3 + 사진 3)와 B(2곡)가 먼저 가져가도 커뮤니티 몫이 남는 크기
     pool = [song(f"s{i}", f"qs{i}", f"가{i} - {t}") for i, t in enumerate(HANGUL_SONGS)]
     pool += [photo(f"p{i}", f"qp{i}") for i in range(6)]
-    kp = pick_pack(pool, PromoState(next_cm=0), TODAY, set(), set(), [], None)
+    kp = pick_pack(pool, PromoState(next_a=3, next_cm=0), TODAY, set(), set(), [], None)
     assert kp.cm.ref == "cm_kpop" and kp.next_cm == 1
     assert all(q["kind"] == "song" and q["prompt"] for q in kp.cm.questions)
-    an = pick_pack(pool, PromoState(next_cm=1), TODAY, set(), set(), [], None)
+    an = pick_pack(pool, PromoState(next_a=3, next_cm=1), TODAY, set(), set(), [], None)
     assert an.cm.ref == "cm_anime" and an.next_cm == 2
     assert [q["kind"] for q in an.cm.questions] == ["photo"] * 3
     pool += [text_q(f"t{i}", f"qt{i}") for i in range(3)]
-    an2 = pick_pack(pool, PromoState(next_cm=1), TODAY, set(), set(), [], None)
+    an2 = pick_pack(pool, PromoState(next_a=3, next_cm=1), TODAY, set(), set(), [], None)
     assert {q["question_id"] for q in an2.cm.questions} == {"t0", "t1", "t2"}
     assert all(q["prompt"] == "루피가 나오는 작품은?" for q in an2.cm.questions)
 
@@ -286,10 +287,32 @@ def test_emoji_table_and_deny_list_are_well_formed():
 def test_cm_fallback_flag_only_when_anime_titles_run_short():
     pool = [song(f"s{i}", f"qs{i}", f"가{i} - {t}") for i, t in enumerate(HANGUL_SONGS)]
     pool += [photo(f"p{i}", f"qp{i}") for i in range(6)]
-    kp = pick_pack(pool, PromoState(next_cm=0), TODAY, set(), set(), [], None)
+    kp = pick_pack(pool, PromoState(next_a=3, next_cm=0), TODAY, set(), set(), [], None)
     assert kp.cm.fallback is False
-    an = pick_pack(pool, PromoState(next_cm=1), TODAY, set(), set(), [], None)
+    an = pick_pack(pool, PromoState(next_a=3, next_cm=1), TODAY, set(), set(), [], None)
     assert an.cm.fallback is True
     pool += [text_q(f"t{i}", f"qt{i}") for i in range(3)]
-    an2 = pick_pack(pool, PromoState(next_cm=1), TODAY, set(), set(), [], None)
+    an2 = pick_pack(pool, PromoState(next_a=3, next_cm=1), TODAY, set(), set(), [], None)
     assert an2.cm.fallback is False
+
+
+def test_old_next_a_values_still_work():
+    for next_a in range(6):
+        plan = pick_pack(big_pool(), PromoState(next_a=next_a), TODAY, set(), set(), TABLE, None)
+        assert len(plan.a) == 2, next_a
+
+
+def test_day_is_one_photo_one_text():
+    pool = big_pool() + [photo(f"px{i}", f"qpx{i}") for i in range(8)] + \
+        [year(f"yx{i}", f"qyx{i}", title=f"곡x{i}") for i in range(6)]
+    for next_a in (0, 2, 4):
+        plan = pick_pack(pool, PromoState(next_a=next_a), TODAY, set(), set(), TABLE, None)
+        kinds = sorted(i.format in PHOTO_FORMATS for i in plan.a)
+        assert kinds == [False, True], (next_a, [i.format for i in plan.a])
+
+
+def test_every_format_has_copy():
+    from alias_pipeline.promo.copy import a_copy
+    for fmt in A_FORMATS:
+        c = a_copy(fmt, TODAY)
+        assert c["title"] and "{url}" in c["comment"]
