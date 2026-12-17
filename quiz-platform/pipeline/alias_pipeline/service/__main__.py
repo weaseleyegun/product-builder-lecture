@@ -7,6 +7,19 @@ HOST, PORT = "127.0.0.1", 8765
 OLLAMA_WAIT_S = 300   # 부팅 직후 Ollama 가 늦게 뜨는 것을 기다리는 최대 시간(5분)
 
 
+def build_promoter(repo, runs_dir, *, log=print):
+    """POST /promo 가 부르는 실행기를 만든다: (run_id, force, progress) -> PromoSummary. 서버·실제 실행 없이 시험할 수 있게 분리."""
+    from ..promo.deps import LocalPromoDeps
+    from ..promo.run import run_promo
+
+    promo_deps = LocalPromoDeps(repo, log=log)
+
+    def promoter(run_id, force, progress):
+        return run_promo(promo_deps, runs_dir=runs_dir, run_id=run_id, force=force, progress=progress)
+
+    return promoter
+
+
 def main() -> int:
     from ..config import OLLAMA_URL, REPO, RUNS_DIR
     from ..auto.deps import LocalDeps, read_dev_vars
@@ -47,7 +60,7 @@ def main() -> int:
         return run_generate(gen_deps, runs_dir=RUNS_DIR, run_id=run_id, kind=kind, force=force, progress=progress)
 
     app = create_app(token=token, runner=runner, runs_dir=RUNS_DIR, ollama_ok=ollama_ok,
-                     ollama_wait=OLLAMA_WAIT_S, generator=generator, scrub=gen_deps.scrub)
+                     ollama_wait=OLLAMA_WAIT_S, generator=generator, promoter=build_promoter(REPO, RUNS_DIR, log=print), scrub=gen_deps.scrub)
     uvicorn.run(app, host=HOST, port=PORT, log_level="info")
     return 0
 

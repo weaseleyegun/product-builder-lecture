@@ -62,10 +62,11 @@ class LocalGenDeps(LocalDeps):
             self._node("export", ["scripts/alias_targets.mjs"], timeout=TIMEOUTS["export"])
         return p
 
-    def node(self, cmd: str, payload: Any, out_dir: Path) -> Any:
+    def node(self, cmd: str, payload: Any, out_dir: Path, *, cli: str = CLI) -> Any:
+        """`node <cli> <cmd> <in.json> <out.json>`. cli 기본값은 생성 CLI(홍보는 scripts/promo_pool.mjs 를 넘긴다)."""
         out_dir = Path(out_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
         inp, outp = out_dir / f"{cmd}-in.json", out_dir / f"{cmd}-out.json"
         inp.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
-        self._node(cmd, [CLI, cmd, str(inp), str(outp)], timeout=TIMEOUTS.get(cmd, 600))
+        self._node(cmd, [cli, cmd, str(inp), str(outp)], timeout=TIMEOUTS.get(cmd, 600))
         return json.loads(outp.read_text(encoding="utf-8"))
