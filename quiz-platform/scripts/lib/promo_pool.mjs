@@ -21,6 +21,7 @@ export function toPoolQ(q, quiz) {
         quiz_title: quiz.title ?? '',
         reveal_mode: quiz.reveal_mode ?? null,
         play_count: quiz.play_count ?? 0,
+        correct_rate: quiz.correct_rate ?? null,
         answer: q.answer,
         question_text: q.question_text ?? null,
         explanation: q.explanation ?? null,
@@ -43,7 +44,7 @@ async function readAll(build) {
 
 // 공개(published) 퀴즈의 문제만. id 순서로 안정 정렬해 페이지가 겹치거나 빠지지 않는다.
 export async function readPool(sb) {
-    const quizzes = await readAll(() => sb.from('quizzes').select('id,title,slug,status,reveal_mode,play_count').eq('status', 'published').order('id', { ascending: true }));
+    const quizzes = await readAll(() => sb.from('quizzes').select('id,title,slug,status,reveal_mode,play_count,correct_rate').eq('status', 'published').order('id', { ascending: true }));
     const byId = new Map(quizzes.map((z) => [z.id, z]));
     const questions = await readAll(() => sb.from('quiz_questions').select('id,quiz_id,video_id,answer,options,question_text,explanation').order('id', { ascending: true }));
     return questions.filter((q) => byId.has(q.quiz_id)).map((q) => toPoolQ(q, byId.get(q.quiz_id)));
