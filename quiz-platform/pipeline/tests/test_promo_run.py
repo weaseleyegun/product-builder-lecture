@@ -537,6 +537,7 @@ def test_local_promo_deps_youtube_never_opens_a_browser(tmp_path):
     from alias_pipeline.promo.deps import PROMO_KEYS, LocalPromoDeps
     from alias_pipeline.promo.upload import LoginNeeded
     assert "PROMO_AUTO_UPLOAD" in PROMO_KEYS
+    assert "PROMO_DISPLAY_FONT" in PROMO_KEYS  # .dev.vars 의 제목 글꼴 설정이 load_fonts 까지 전달돼야 한다
     d = LocalPromoDeps.__new__(LocalPromoDeps)
     d.repo = tmp_path
     with pytest.raises(LoginNeeded):

@@ -11,7 +11,7 @@ from ..generate.deps import LocalGenDeps
 from .effects import load_cutter
 
 PROMO_CLI = "scripts/promo_pool.mjs"
-PROMO_KEYS = ("PROMO_FONT", "PROMO_EMOJI_FONT", "PROMO_SYNC_DIR", "PROMO_BGM_DIR", "PROMO_AUTO_UPLOAD")
+PROMO_KEYS = ("PROMO_FONT", "PROMO_DISPLAY_FONT", "PROMO_EMOJI_FONT", "PROMO_SYNC_DIR", "PROMO_BGM_DIR", "PROMO_AUTO_UPLOAD")
 
 
 class LocalPromoDeps(LocalGenDeps):
