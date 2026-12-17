@@ -30,6 +30,9 @@
 4. 안전장치를 통과하면 HIGH 만 운영에 반영(`scripts/alias_apply.mjs`), 되돌리기 SQL 을 만들고, 반영 결과를 다시 읽어 검증한다(`scripts/alias_verify.mjs`).
 5. 영상 문제의 **정답-영상 점검**: 영상 제목·채널을 가져와(`scripts/answer_audit.mjs`) 정답과 맞는지 보고, 애매한 것만 LLM 이 판정한다. 하루 최대 2,000문제, 같은 문제는 30일마다 다시 본다. 이 단계는 DB 를 고치지 않고 의심 목록만 만든다.
 6. 결과를 `runs.jsonl`·`report.md` 에 기록하고, n8n 이 요약을 디스코드로 보낸다.
+7. (P6) 별칭 실행과 생성 알림이 끝나면 n8n 이 `POST /promo` 를 보내 홍보 묶음(영상·커뮤니티 카드·`pack.md`)을 만들고 디스코드에 알린다. 홍보가 실패해도 위 1~6 의 기록은 바뀌지 않는다. 자세한 것은 `docs/p6-marketing-ops-guide.md`.
+
+n8n 흐름: `별칭 실행 → 디스코드 알림 → 생성(/generate) → 디스코드 알림 → 홍보(/promo) → 디스코드 알림`
 
 ## 2. 처음부터 설치
 
@@ -61,6 +64,9 @@ Ollama 가 `127.0.0.1:11434` 에만 열려 있는지 확인: `netstat -ano | fin
 | `ADMIN_PASSWORD` | 관리자 계정 비밀번호 |
 | `PIPELINE_TOKEN` | 서비스 접속 토큰(16자 이상 무작위, 짧으면 서비스가 뜨지 않음) |
 | `DISCORD_WEBHOOK_URL` | 디스코드 채널 → 연동 → 웹후크 URL |
+| `PROMO_SYNC_DIR` | (선택) P6 홍보 묶음을 복사할 폴더(Google 드라이브 동기화 폴더 등). 비밀값은 아니다. 없으면 복사 안 함 |
+| `PROMO_FONT` | (선택) P6 영상 글꼴 경로. 기본 `C:/Windows/Fonts/malgunbd.ttf` |
+| `PROMO_EMOJI_FONT` | (선택) P6 이모지 글꼴 경로. 기본 `C:/Windows/Fonts/seguiemj.ttf` |
 | `GEMINI_API_KEY` | (선택) P5 퀴즈 생성용 Gemini 키. `.dev.vars` 대신 저장소 위 폴더의 `.env`(products/.env)에 두어도 된다. 없으면 생성도 Ollama 로 돈다(8장) |
 
 n8n 에는 이 중 `PIPELINE_TOKEN`, `DISCORD_WEBHOOK_URL` 두 개만 **환경변수로** 전달된다(`pipeline/n8n/start-n8n.ps1` 이 `.dev.vars` 를 읽어 프로세스 환경에만 넣는다). 워크플로 JSON 에는 값이 없고 `$env.PIPELINE_TOKEN` 처럼 이름만 있다.
