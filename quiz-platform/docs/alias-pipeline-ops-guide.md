@@ -65,6 +65,7 @@ Ollama 가 `127.0.0.1:11434` 에만 열려 있는지 확인: `netstat -ano | fin
 | `PIPELINE_TOKEN` | 서비스 접속 토큰(16자 이상 무작위, 짧으면 서비스가 뜨지 않음) |
 | `DISCORD_WEBHOOK_URL` | 디스코드 채널 → 연동 → 웹후크 URL |
 | `PROMO_SYNC_DIR` | (선택) P6 홍보 묶음을 복사할 폴더(Google 드라이브 동기화 폴더 등). 비밀값은 아니다. 없으면 복사 안 함 |
+| `PROMO_BGM_DIR` | (선택) A 영상 배경음악 곡 폴더. 비밀값은 아니다. 기본 `docs/private/promo/bgm` |
 | `PROMO_FONT` | (선택) P6 영상 글꼴 경로. 기본 `C:/Windows/Fonts/malgunbd.ttf` |
 | `PROMO_EMOJI_FONT` | (선택) P6 이모지 글꼴 경로. 기본 `C:/Windows/Fonts/seguiemj.ttf` |
 | `GEMINI_API_KEY` | (선택) P5 퀴즈 생성용 Gemini 키. `.dev.vars` 대신 저장소 위 폴더의 `.env`(products/.env)에 두어도 된다. 없으면 생성도 Ollama 로 돈다(8장) |

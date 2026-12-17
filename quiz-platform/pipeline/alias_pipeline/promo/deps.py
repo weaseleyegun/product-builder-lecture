@@ -10,7 +10,7 @@ from ..auto.deps import read_dev_vars
 from ..generate.deps import LocalGenDeps
 
 PROMO_CLI = "scripts/promo_pool.mjs"
-PROMO_KEYS = ("PROMO_FONT", "PROMO_EMOJI_FONT", "PROMO_SYNC_DIR")
+PROMO_KEYS = ("PROMO_FONT", "PROMO_EMOJI_FONT", "PROMO_SYNC_DIR", "PROMO_BGM_DIR")
 
 
 class LocalPromoDeps(LocalGenDeps):

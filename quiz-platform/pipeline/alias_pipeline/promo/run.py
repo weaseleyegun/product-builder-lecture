@@ -15,9 +15,10 @@ from ..auto.audit import SUSPECT, load_audit_state
 from ..auto.run import StepFailed
 from ..generate.state import _write_atomic, load_state as load_gen_state
 from .assets import fetch_images
+from .bgm import add_bgm, list_tracks, pick_track
 from .pack import sync_pack, write_pack
 from .pick import REUSE_DAYS, AItem, CmItem, PackPlan, load_deny, load_emoji_table, pick_pack
-from .render import load_fonts, render_a, render_b, render_card
+from .render import A_Q_SEC, END_SEC, load_fonts, render_a, render_b, render_card
 from .state import PromoState, load_state, save_state
 
 PHOTO_RETRIES = 5   # 사진을 못 받은 문제를 빼고 다시 고르는 횟수
@@ -175,7 +176,12 @@ def run_promo(deps: PromoDeps, *, runs_dir: Path, run_id: str, force: bool = Fal
         for name in OUTPUTS:   # 같은 날 다시 돌리면(--force) 지난 결과를 섞지 않는다
             (day_dir / name).unlink(missing_ok=True)
         s.day_dir = str(day_dir)
-        fonts = load_fonts(deps.promo_env())
+        env = deps.promo_env()
+        fonts = load_fonts(env)
+        # A 영상 배경음악: 폴더가 비어 있으면 무음으로 두고 알린다(실행은 성공)
+        bgm_dir = Path(env["PROMO_BGM_DIR"]) if env.get("PROMO_BGM_DIR") else day_dir.parent / "bgm"
+        tracks = list_tracks(bgm_dir)
+        bgm: dict[str, str] = {}
         files: dict[str, str] = {}
 
         def attempt(out: Path, draw: Callable[[], Any], label: str) -> bool:
@@ -199,6 +205,15 @@ def run_promo(deps: PromoDeps, *, runs_dir: Path, run_id: str, force: bool = Fal
             if attempt(out, lambda: render_a(it, out, fonts, images), f"A {it.format} 영상"):
                 made_a.append(it)
                 files[name] = out.name
+                track = pick_track(tracks, today, len(made_a) - 1)
+                if track is not None:
+                    try:
+                        add_bgm(out, track, len(it.questions) * A_Q_SEC + 2 * END_SEC)
+                        bgm[name] = track.name
+                    except Exception as e:  # noqa: BLE001 — 음악이 안 들어가도 무음 영상은 쓴다
+                        s.notes.append(scrub(f"{name} 배경음악 넣기 실패(무음으로 둠): {type(e).__name__}: {e}")[:300])
+        if made_a and not tracks:
+            s.notes.append(f"배경음악 없음: {bgm_dir.name} 폴더에 곡이 없어 A 영상을 무음으로 만듦")
 
         # B 영상: 본곡 → B1, 예비 곡 → B1b (본곡이 실패하면 예비 곡이 B1)
         made_b: list[dict] = []
@@ -231,7 +246,7 @@ def run_promo(deps: PromoDeps, *, runs_dir: Path, run_id: str, force: bool = Fal
             raise _Stop("failed", "no_material")
 
         step("pack")
-        write_pack(day_dir, made, files, today, short)
+        write_pack(day_dir, made, files, today, short, bgm=bgm)
 
         step("state")   # 이 뒤로는 시간 상한을 보지 않는다(상태와 기록이 어긋나지 않게)
         used = _prune(dict(st.used), today)

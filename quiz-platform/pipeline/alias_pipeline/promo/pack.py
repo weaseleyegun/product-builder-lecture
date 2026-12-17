@@ -39,7 +39,7 @@ def _tags(tags: list[str]) -> str:
     return " ".join(tags[:5])
 
 
-def _a_section(n: int, item, today: date, filename: str) -> list[str]:
+def _a_section(n: int, item, today: date, filename: str, track: str | None = None) -> list[str]:
     c = a_copy(item.format, today, n)
     url = play_url(item.questions[0], "yt_a")
     desc = c["desc"]
@@ -49,6 +49,7 @@ def _a_section(n: int, item, today: date, filename: str) -> list[str]:
     return [
         f"## A{n + 1} · {A_LABEL.get(item.format, item.format)} 퀴즈 (`{filename}`, 퀴즈랭크 메인 채널)",
         "",
+        *([f"배경음악: {track} (오디오 보관함 곡, 영상에 이미 들어 있어요)", ""] if track else []),
         "제목", _block(c["title"]),
         "설명", _block(desc),
         "해시태그 (설명 맨 아래에 붙이기)", _block(_tags(c["tags"])),
@@ -113,10 +114,12 @@ def _cm_section(plan: PackPlan, today: date, files: dict[str, str]) -> list[str]
     return lines
 
 
-def write_pack(day_dir: Path, plan: PackPlan, files: dict[str, str], today: date, short: list[str]) -> Path:
+def write_pack(day_dir: Path, plan: PackPlan, files: dict[str, str], today: date, short: list[str],
+               bgm: dict[str, str] | None = None) -> Path:
     """`day_dir/pack.md` 를 쓰고 경로를 돌려준다.
 
-    files: 논리 이름(`A1`, `A2`, `B1`, `B1b`, `community`) → 실제로 만든 파일 이름. 없는 이름의 영상은 섹션을 만들지 않는다."""
+    files: 논리 이름(`A1`, `A2`, `B1`, `B1b`, `community`) → 실제로 만든 파일 이름. 없는 이름의 영상은 섹션을 만들지 않는다.
+    bgm: 배경음악이 들어간 A 영상의 논리 이름 → 곡 파일 이름."""
     a_items = [(i, it) for i, it in enumerate(plan.a) if f"A{i + 1}" in files]
     has_b = bool(plan.b) and "B1" in files
     has_cm = plan.cm is not None and bool(plan.cm.questions)
@@ -133,7 +136,7 @@ def write_pack(day_dir: Path, plan: PackPlan, files: dict[str, str], today: date
     out.append("")
 
     for i, it in a_items:
-        out += _a_section(i, it, today, files[f"A{i + 1}"])
+        out += _a_section(i, it, today, files[f"A{i + 1}"], (bgm or {}).get(f"A{i + 1}"))
     if has_b:
         out += _b_section(plan, today, files)
     if has_cm:

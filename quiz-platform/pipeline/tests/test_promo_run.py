@@ -398,3 +398,68 @@ def test_main_run_command_passes_force(monkeypatch, tmp_path):
     assert promo_main.main(["run", "--force"]) == 0
     assert got["force"] is True and got["run_id"].startswith("promo-") and got["runs_dir"] == tmp_path
     assert promo_main.main(["bogus"]) == 2
+
+
+# --- A 영상 배경음악 ------------------------------------------------------------------
+
+def _bgm_calls(monkeypatch, fail=False):
+    calls = []
+
+    def fake_add_bgm(video, track, seconds):
+        calls.append((Path(video).name, Path(track).name, seconds))
+        if fail:
+            raise RuntimeError("ffmpeg 실패")
+    monkeypatch.setattr(promo_run, "add_bgm", fake_add_bgm)
+    return calls
+
+
+def _tracks(folder: Path, *names: str) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    for n in names:
+        (folder / n).write_bytes(b"x")
+
+
+def test_a_videos_get_background_music_and_pack_names_it(tmp_path, fakes, monkeypatch):
+    fakes()
+    calls = _bgm_calls(monkeypatch)
+    deps = FakeDeps(tmp_path, big_pool())
+    _tracks(deps.repo / "docs" / "private" / "promo" / "bgm", "one.mp3", "two.mp3", "three.mp3")
+    s = run(deps, tmp_path)
+    assert s.status == "succeeded"
+    assert [c[0] for c in calls] == ["A1.mp4", "A2.mp4"]       # B 영상에는 넣지 않는다
+    assert calls[0][1] != calls[1][1]
+    assert all(c[2] == 22 for c in calls)
+    pack = (day_dir(deps) / "pack.md").read_text(encoding="utf-8")
+    assert f"배경음악: {calls[0][1]}" in pack and f"배경음악: {calls[1][1]}" in pack
+
+
+def test_missing_music_is_noted_and_videos_stay(tmp_path, fakes, monkeypatch):
+    fakes()
+    calls = _bgm_calls(monkeypatch)
+    s = run(FakeDeps(tmp_path, big_pool()), tmp_path)
+    assert s.status == "succeeded" and calls == []
+    assert {"A1.mp4", "A2.mp4"} <= set(s.videos)
+    assert any("배경음악" in n for n in s.notes)
+
+
+def test_music_failure_keeps_silent_video(tmp_path, fakes, monkeypatch):
+    fakes()
+    _bgm_calls(monkeypatch, fail=True)
+    deps = FakeDeps(tmp_path, big_pool())
+    _tracks(deps.repo / "docs" / "private" / "promo" / "bgm", "one.mp3")
+    s = run(deps, tmp_path)
+    assert s.status == "succeeded"
+    assert {"A1.mp4", "A2.mp4"} <= set(s.videos)
+    assert (day_dir(deps) / "A1.mp4").exists()
+    assert any("배경음악 넣기 실패" in n for n in s.notes)
+    assert "배경음악:" not in (day_dir(deps) / "pack.md").read_text(encoding="utf-8")
+
+
+def test_promo_bgm_dir_setting_overrides_default_folder(tmp_path, fakes, monkeypatch):
+    fakes()
+    calls = _bgm_calls(monkeypatch)
+    other = tmp_path / "music"
+    _tracks(other, "only.mp3")
+    s = run(FakeDeps(tmp_path, big_pool(), env={"PROMO_BGM_DIR": str(other)}), tmp_path)
+    assert s.status == "succeeded"
+    assert [c[1] for c in calls] == ["only.mp3", "only.mp3"]
