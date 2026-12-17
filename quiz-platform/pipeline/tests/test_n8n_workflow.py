@@ -31,7 +31,7 @@ def test_generation_chain_follows_alias_chain_in_order():
     assert nxt("생성 진행 확인") == ["생성 결과 판단"]
     assert nxt("생성 결과 판단") == ["생성 아직 실행 중?"]
     assert nxt("생성 아직 실행 중?", 0) == ["생성 30초 대기"]
-    assert nxt("생성 아직 실행 중?", 1) == ["생성 디스코드 알림"]
+    assert nxt("생성 아직 실행 중?", 1) == ["생성 알릴 것 있음?"]
     assert nxt("생성 시작됨?", 1) == ["생성 실패?"] and nxt("생성 실패?", 0) == ["생성 디스코드 알림"]
 
 
@@ -93,3 +93,79 @@ def test_already_today_skip_is_silent_but_other_endings_still_notify():
               {**base, "status": "skipped", "reason": "already_today", "switch_disabled": "x"}):
         items = _result_items(s)
         assert len(items) == 1 and items[0]["json"]["route"] == "done" and items[0]["json"]["message"], s
+
+
+# ---- P6: 생성 뒤 홍보 ----
+
+def test_promo_follows_every_generate_ending():
+    # 생성 알림 뒤, 생성 skipped(409) 갈래, 알릴 것 없이 끝나는 생성(already_today)이 모두 홍보 요청으로 이어진다.
+    assert nxt("생성 디스코드 알림") == ["홍보 요청"]
+    assert nxt("생성 실패?", 1) == ["홍보 요청"]
+    assert nxt("생성 아직 실행 중?", 1) == ["생성 알릴 것 있음?"]
+    assert nxt("생성 알릴 것 있음?", 0) == ["생성 디스코드 알림"]
+    assert nxt("생성 알릴 것 있음?", 1) == ["홍보 요청"]
+    assert names["생성 결과 판단"].get("alwaysOutputData") is True
+    assert names["생성 디스코드 알림"].get("onError") == "continueRegularOutput"
+
+
+def test_promo_nodes_poll_like_generate():
+    assert nxt("홍보 요청") == ["홍보 응답 판단"]
+    assert nxt("홍보 응답 판단") == ["홍보 시작됨?"]
+    assert nxt("홍보 시작됨?", 0) == ["홍보 30초 대기"]
+    assert nxt("홍보 시작됨?", 1) == ["홍보 실패?"] and nxt("홍보 실패?", 0) == ["홍보 디스코드 알림"]
+    assert nxt("홍보 30초 대기") == ["홍보 진행 확인"]
+    assert nxt("홍보 진행 확인") == ["홍보 결과 판단"]
+    assert nxt("홍보 결과 판단") == ["홍보 아직 실행 중?"]
+    assert nxt("홍보 아직 실행 중?", 0) == ["홍보 30초 대기"]
+    assert nxt("홍보 아직 실행 중?", 1) == ["홍보 디스코드 알림"]
+    req = names["홍보 요청"]["parameters"]
+    assert req["method"] == "POST" and req["url"] == "http://127.0.0.1:8765/promo"
+    assert req["headerParameters"]["parameters"][0]["value"] == "=Bearer {{ $env.PIPELINE_TOKEN }}"
+    assert "$('홍보 시작됨?')" in names["홍보 진행 확인"]["parameters"]["url"]
+    assert names["홍보 진행 확인"]["parameters"]["url"].startswith("=http://127.0.0.1:8765/runs/")
+    assert names["홍보 디스코드 알림"]["parameters"]["url"] == "={{ $env.DISCORD_WEBHOOK_URL }}"
+    assert names["홍보 30초 대기"]["parameters"]["amount"] == 30
+
+
+def _promo_items(code: int, body: dict, node: str = "홍보 결과 판단", run_index: int = 0) -> list:
+    import shutil
+    import subprocess
+    import pytest
+    if shutil.which("node") is None:
+        pytest.skip("node 가 없다")
+    js = names[node]["parameters"]["jsCode"]
+    prog = ("const $input = { first: () => ({ json: { statusCode: " + str(code) + ", body: " + json.dumps(body) + " } }) };\n"
+            "const $runIndex = " + str(run_index) + ";\nconst $ = () => ({ first: () => ({ json: { run_id: 'promo-1' } }) });\n"
+            "const out = (function () {\n" + js + "\n})();\nprocess.stdout.write(JSON.stringify(out));")
+    p = subprocess.run(["node", "-e", prog], capture_output=True, text=True, encoding="utf-8", timeout=30)
+    assert p.returncode == 0, p.stderr
+    return json.loads(p.stdout)
+
+
+def test_promo_skip_sends_no_discord():
+    assert _promo_items(200, {"run_id": "promo-1", "status": "skipped", "reason": "already_today"}) == []
+
+
+def test_promo_success_and_failure_messages():
+    ok = {"run_id": "promo-1", "status": "succeeded", "day_dir": "docs/private/promo/20261217",
+          "videos": ["a.mp4", "b.mp4"], "community": "cm_kpop", "short": ["영상 1개 부족"], "synced_to": "G:/x"}
+    (item,) = _promo_items(200, ok)
+    m = item["json"]["message"]
+    assert item["json"]["route"] == "done"
+    for needle in ("📦 오늘 홍보 묶음 준비됨", "영상 2개", "커뮤니티: cm_kpop", "docs/private/promo/20261217/pack.md", "영상 1개 부족", "드라이브에도 복사됨"):
+        assert needle in m
+    (item,) = _promo_items(200, {**ok, "synced_to": None, "short": [], "day_dir": None})
+    m = item["json"]["message"]
+    assert "드라이브" not in m and "docs/private/promo/YYYYMMDD/pack.md" in m
+    (item,) = _promo_items(200, {"run_id": "promo-1", "status": "failed", "reason": "no_pool", "error": "boom"})
+    assert item["json"]["message"].startswith("⚠️ 홍보 묶음 실패: no_pool")
+    (item,) = _promo_items(200, {"run_id": "promo-1", "status": "running", "step": "render"})
+    assert item["json"]["route"] == "wait"
+
+
+def test_promo_start_conflict_or_unconfigured_is_a_failure_notice_not_a_loop():
+    for code, body in ((409, {"error": "running", "run_id": "x"}), (503, {"error": "promoter_not_configured"})):
+        (item,) = _promo_items(code, body, node="홍보 응답 판단")
+        assert item["json"]["route"] == "fail" and item["json"]["message"].startswith("⚠️ 홍보 묶음 실패: ")
+    (item,) = _promo_items(202, {"run_id": "promo-1"}, node="홍보 응답 판단")
+    assert item["json"] == {"route": "poll", "run_id": "promo-1"}

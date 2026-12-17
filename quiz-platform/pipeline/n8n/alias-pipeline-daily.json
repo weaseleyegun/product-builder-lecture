@@ -412,7 +412,8 @@
       "position": [
         3300,
         0
-      ]
+      ],
+      "alwaysOutputData": true
     },
     {
       "parameters": {
@@ -450,12 +451,232 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        3740,
+        3960,
         200
       ],
       "retryOnFail": true,
       "maxTries": 3,
-      "waitBetweenTries": 5000
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.message }}",
+              "operation": "isNotEmpty"
+            }
+          ]
+        }
+      },
+      "id": "a1000000-0000-4000-8000-000000000029",
+      "name": "생성 알릴 것 있음?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        3740,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8765/promo",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.PIPELINE_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ force: false }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "a1000000-0000-4000-8000-000000000030",
+      "name": "홍보 요청",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4180,
+        100
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nconst code = r.statusCode;\nconst body = r.body || {};\nif (code === 202 && body.run_id) return [{ json: { route: 'poll', run_id: body.run_id } }];\n// 다른 실행이 돌고 있거나(409) 홍보 실행기가 없어도(503) 운영자가 보도록 실패로 알린다. 다시 시도하지 않는다.\nconst why = (r.error ? `서비스 연결 실패: ${r.error.message || r.error}` : (body.error ? `${body.error}${body.run_id ? ' (' + body.run_id + ')' : ''}` : `HTTP ${code}: ${JSON.stringify(body).slice(0, 300)}`));\nreturn [{ json: { route: 'fail', message: `⚠️ 홍보 묶음 실패: ${why}` } }];"
+      },
+      "id": "a1000000-0000-4000-8000-000000000031",
+      "name": "홍보 응답 판단",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4400,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.route }}",
+              "value2": "poll"
+            }
+          ]
+        }
+      },
+      "id": "a1000000-0000-4000-8000-000000000032",
+      "name": "홍보 시작됨?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        4620,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.route }}",
+              "value2": "fail"
+            }
+          ]
+        }
+      },
+      "id": "a1000000-0000-4000-8000-000000000033",
+      "name": "홍보 실패?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        4840,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 30
+      },
+      "id": "a1000000-0000-4000-8000-000000000034",
+      "name": "홍보 30초 대기",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        4840,
+        0
+      ],
+      "webhookId": "a1000000-0000-4000-8000-0000000000w4"
+    },
+    {
+      "parameters": {
+        "url": "=http://127.0.0.1:8765/runs/{{ $('홍보 시작됨?').first().json.run_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.PIPELINE_TOKEN }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "a1000000-0000-4000-8000-000000000035",
+      "name": "홍보 진행 확인",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5060,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nconst s = r.body || {};\nconst polls = $runIndex;\nconst runId = $('홍보 시작됨?').first().json.run_id;\nconst fail = (why) => [{ json: { route: 'done', message: `⚠️ 홍보 묶음 실패: ${why}` } }];\nif (r.statusCode === 200 && s.status === 'running') {\n  if (polls < 480) return [{ json: { route: 'wait' } }];\n  return fail(`${runId} 4시간이 지나도 끝나지 않았어요(단계 ${s.step})`);\n}\nif (r.statusCode !== 200) return fail(`${runId} 진행 확인에 실패했어요 ${r.statusCode || ''} ${r.error ? (r.error.message || r.error) : ''}`);\n// 쉬어간 날(오늘 이미 함 등)은 알리지 않는다(항목 없음 → 여기서 끝).\nif (s.status === 'skipped') return [];\nif (s.status === 'failed') return fail(s.reason || s.error || '-');\nconst day = (s.day_dir || 'docs/private/promo/YYYYMMDD').replace(/\\\\/g, '/').replace(/\\/+$/, '');\nconst lines = [`📦 오늘 홍보 묶음 준비됨 (영상 ${(s.videos || []).length}개, 커뮤니티: ${s.community || '없음'}) — ${day}/pack.md`];\nfor (const x of (s.short || [])) lines.push(`부족: ${x}`);\nif (s.synced_to) lines.push('드라이브에도 복사됨');\nfor (const x of (s.notes || [])) lines.push(`참고: ${x}`);\nlet msg = lines.join('\\n');\nif (msg.length > 1900) msg = msg.slice(0, 1900) + '\\n…(생략)';\nreturn [{ json: { route: 'done', message: msg } }];"
+      },
+      "id": "a1000000-0000-4000-8000-000000000036",
+      "name": "홍보 결과 판단",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5280,
+        0
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.route }}",
+              "value2": "wait"
+            }
+          ]
+        }
+      },
+      "id": "a1000000-0000-4000-8000-000000000037",
+      "name": "홍보 아직 실행 중?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        5500,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.DISCORD_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ content: $json.message, allowed_mentions: { parse: [] } }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "a1000000-0000-4000-8000-000000000038",
+      "name": "홍보 디스코드 알림",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        5720,
+        200
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
     }
   ],
   "connections": {
@@ -672,7 +893,13 @@
             "index": 0
           }
         ],
-        []
+        [
+          {
+            "node": "홍보 요청",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     },
     "생성 30초 대기": {
@@ -719,7 +946,139 @@
         ],
         [
           {
+            "node": "생성 알릴 것 있음?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "생성 알릴 것 있음?": {
+      "main": [
+        [
+          {
             "node": "생성 디스코드 알림",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "홍보 요청",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "생성 디스코드 알림": {
+      "main": [
+        [
+          {
+            "node": "홍보 요청",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "홍보 요청": {
+      "main": [
+        [
+          {
+            "node": "홍보 응답 판단",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "홍보 응답 판단": {
+      "main": [
+        [
+          {
+            "node": "홍보 시작됨?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "홍보 시작됨?": {
+      "main": [
+        [
+          {
+            "node": "홍보 30초 대기",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "홍보 실패?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "홍보 실패?": {
+      "main": [
+        [
+          {
+            "node": "홍보 디스코드 알림",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "홍보 30초 대기": {
+      "main": [
+        [
+          {
+            "node": "홍보 진행 확인",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "홍보 진행 확인": {
+      "main": [
+        [
+          {
+            "node": "홍보 결과 판단",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "홍보 결과 판단": {
+      "main": [
+        [
+          {
+            "node": "홍보 아직 실행 중?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "홍보 아직 실행 중?": {
+      "main": [
+        [
+          {
+            "node": "홍보 30초 대기",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "홍보 디스코드 알림",
             "type": "main",
             "index": 0
           }
