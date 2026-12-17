@@ -41,3 +41,12 @@ def test_hook_rotates_by_day():
     seen = {hook_for("emoji", d + timedelta(days=i), 1, None).line1 for i in range(6)}
     assert len(seen) > 1
     assert all(p in PILLS for p in {hook_for("year", d, s, None).pill for s in range(3)})
+
+
+def test_pill_never_equals_bottom_line():
+    from alias_pipeline.promo.hooks import BOTTOMS
+    for fmt in BOTTOMS:
+        for d in range(30):
+            for salt in range(3):
+                h = hook_for(fmt, date(2026, 12, 1) + timedelta(days=d), salt, None)
+                assert h.pill != h.bottom

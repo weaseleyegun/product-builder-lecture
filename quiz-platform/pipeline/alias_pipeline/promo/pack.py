@@ -9,7 +9,7 @@ from alias_pipeline.promo.assets import play_url
 from alias_pipeline.promo.copy import CM_FIT, CM_FIT_FALLBACK, a_copy, b_copy, cm_copy
 from alias_pipeline.promo.pick import PackPlan, song_parts
 
-A_LABEL = {"emoji": "이모지", "chosung": "초성", "mosaic": "모자이크 사진", "year": "발매 연도"}
+A_LABEL = {"emoji": "이모지", "chosung": "초성", "mosaic": "모자이크 사진", "silhouette": "실루엣", "neon": "네온 윤곽선", "year": "발매 연도"}
 CREDIT_MARK = "이미지:"
 
 

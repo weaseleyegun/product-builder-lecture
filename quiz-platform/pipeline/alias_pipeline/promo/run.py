@@ -9,13 +9,15 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Callable, Literal, Protocol
 
+from PIL import Image
 from pydantic import BaseModel, Field
 
 from ..auto.audit import SUSPECT, load_audit_state
 from ..auto.run import StepFailed
 from ..generate.state import _write_atomic, load_state as load_gen_state
-from .assets import fetch_images
+from .assets import _safe, fetch_images
 from .bgm import add_bgm, list_tracks, pick_track
+from .effects import cutout_ok
 from .hooks import hook_for, real_rate
 from .pack import sync_pack, write_pack
 from .pick import PHOTO_FORMATS, REUSE_DAYS, AItem, CmItem, PackPlan, load_deny, load_emoji_table, pick_pack
@@ -225,6 +227,43 @@ def run_promo(deps: PromoDeps, *, runs_dir: Path, run_id: str, force: bool = Fal
                 short.append(scrub(f"{label} 만들기 실패: {type(e).__name__}: {e}")[:300])
                 return False
 
+        cutter_box: list = []   # 누끼 함수는 무거워 한 번만(처음 필요할 때) 불러온다
+
+        def get_cutter():
+            if not cutter_box:
+                try:
+                    cutter_box.append(deps.cutter())
+                except Exception:  # noqa: BLE001
+                    cutter_box.append(None)
+            return cutter_box[0]
+
+        def silhouette_masks(it: AItem) -> dict[str, Image.Image] | None:
+            """문제마다 원본 사진에서 오린 마스크(video_id 키). 하나라도 못 쓰면 None. 캐시: .cache/<id>.mask.png"""
+            masks: dict[str, Image.Image] = {}
+            for q in it.questions:
+                cache = cache_dir / f"{_safe(q['question_id'])}.mask.png"
+                m = None
+                if cache.exists():
+                    try:
+                        with Image.open(cache) as im:
+                            m = im.convert("L")
+                    except Exception:  # noqa: BLE001 — 깨진 캐시는 다시 만든다
+                        m = None
+                if m is None:
+                    cut = get_cutter()
+                    if cut is None:
+                        return None
+                    try:
+                        with Image.open(by_qid[q["question_id"]]) as im:
+                            m = cut(im.convert("RGB")).convert("L")
+                        if not cutout_ok(m):
+                            return None
+                        m.save(cache, "PNG")
+                    except Exception:  # noqa: BLE001
+                        return None
+                masks[q["video_id"]] = m
+            return masks
+
         # A 영상: 만든 순서대로 A1, A2 (실패한 자리는 다음 영상이 쓴다)
         made_a: list[AItem] = []
         for it in plan.a:
@@ -232,14 +271,25 @@ def run_promo(deps: PromoDeps, *, runs_dir: Path, run_id: str, force: bool = Fal
             if it.format in PHOTO_FORMATS and any(q["video_id"] not in images for q in it.questions):
                 short.append(f"A {it.format}: 사진이 없어 건너뜀")
                 continue
-            if it.format == "silhouette":   # 오려 내기(Task 6) 전까지는 같은 문제로 모자이크 영상을 만든다
-                s.notes.append("A silhouette: 실루엣 오려 내기 실패 → 모자이크로 대신")
-                it = it.model_copy(update={"format": "mosaic"})
             name = f"A{len(made_a) + 1}"
             out = day_dir / f"{name}.mp4"
             k = len(made_a)   # 만든 순서(0=A1, 1=A2)로 테마·자극 문구를 정한다
-            theme, hook = theme_for(today, k), hook_for(it.format, today, k, real_rate(it.questions[0]))
-            if attempt(out, lambda: render_a(it, out, fonts, images, theme, hook, None), f"A {it.format} 영상"):
+            final: list[AItem] = [it]
+
+            def draw_a(it=it, k=k, out=out, final=final):
+                masks = None
+                if it.format == "silhouette":   # 오려 내기: 하나라도 못 하면 같은 문제로 모자이크
+                    masks = silhouette_masks(it)
+                    if masks is None:
+                        s.notes.append("A silhouette: 실루엣 오려 내기 실패 → 모자이크로 대신")
+                        it = it.model_copy(update={"format": "mosaic"})
+                final[0] = it
+                theme, hook = theme_for(today, k), hook_for(it.format, today, k, real_rate(it.questions[0]))
+                render_a(it, out, fonts, images, theme, hook, masks)
+
+            ok = attempt(out, draw_a, f"A {it.format} 영상")
+            it = final[0]
+            if ok:
                 made_a.append(it)
                 files[name] = out.name
                 track = pick_track(tracks, today, len(made_a) - 1)

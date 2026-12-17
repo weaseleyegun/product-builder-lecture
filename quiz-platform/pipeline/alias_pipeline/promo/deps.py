@@ -8,6 +8,7 @@ from typing import Any
 
 from ..auto.deps import read_dev_vars
 from ..generate.deps import LocalGenDeps
+from .effects import load_cutter
 
 PROMO_CLI = "scripts/promo_pool.mjs"
 PROMO_KEYS = ("PROMO_FONT", "PROMO_EMOJI_FONT", "PROMO_SYNC_DIR", "PROMO_BGM_DIR", "PROMO_AUTO_UPLOAD")
@@ -25,3 +26,10 @@ class LocalPromoDeps(LocalGenDeps):
         """자동 업로드용 YouTube 서비스. 브라우저 로그인을 띄우지 않는다(없으면 LoginNeeded)."""
         from .upload import load_service
         return load_service(self.repo / "docs" / "private" / "youtube", interactive=False)
+
+    def cutter(self) -> Any:
+        """실루엣용 누끼 함수. 없거나 불러오다 실패하면 None(절대 예외를 던지지 않는다)."""
+        try:
+            return load_cutter()
+        except Exception:  # noqa: BLE001
+            return None

@@ -19,6 +19,7 @@ from pydantic import BaseModel
 
 from .effects import cover, mosaic_block, neon, pixelate, silhouette
 from .hooks import BOTTOMS, Hook
+from .pick import PHOTO_FORMATS
 
 W, H = 1080, 1920
 CARD_W, CARD_H = 1080, 1350
@@ -229,7 +230,6 @@ PHOTO_RADIUS = 52  # theme.photo_frame 의 사진 모서리 둥글기와 같다
 
 QUESTION_TEXT = {"emoji": "이 이모지가 뜻하는 노래는?", "chosung": "초성으로 노래 제목 맞히기",
                  "year": "이 곡이 발매된 해는?"}
-PHOTO_FORMATS = ("mosaic", "silhouette", "neon")
 
 
 def _box() -> tuple[int, int, int, int]:

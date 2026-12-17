@@ -57,8 +57,11 @@ def hook_for(fmt: str, today: date, salt: int, rate: int | None) -> Hook:
     """형식·날짜·salt 로 문구를 고른다. rate 가 있으면 정답률을, 없으면 PILLS 를 돌려 쓴다."""
     n = today.toordinal() + salt
     line1, line2 = HOOKS[fmt][n % len(HOOKS[fmt])]
+    bottom = BOTTOMS[fmt]
     if rate is None:
         pill, color = PILLS[n % len(PILLS)], (RED if n % 3 else DARK)
+        if pill == bottom:   # 알약과 아래 문구가 같으면 다음 알약으로 넘긴다
+            pill = PILLS[(n + 1) % len(PILLS)]
     else:
         pill, color = f"정답률 {rate}%", RED
-    return Hook(line1=line1, line2=line2, pill=pill, pill_color=color, bottom=BOTTOMS[fmt])
+    return Hook(line1=line1, line2=line2, pill=pill, pill_color=color, bottom=bottom)

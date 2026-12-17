@@ -50,7 +50,8 @@ def fetch_images(http: Http, questions: list[dict], cache_dir: Path) -> tuple[di
         if not url.startswith(("http://", "https://")):
             failed.append(qid)
             continue
-        cached = next(iter(sorted(cache_dir.glob(_safe(qid) + ".*"))), None) if cache_dir.exists() else None
+        cached = next((f for f in sorted(cache_dir.glob(_safe(qid) + ".*")) if not f.name.endswith(".mask.png")),
+                      None) if cache_dir.exists() else None   # 누끼 마스크 캐시는 사진이 아니다
         if cached and _open_checked(cached.read_bytes()):
             ok[qid] = cached
             continue

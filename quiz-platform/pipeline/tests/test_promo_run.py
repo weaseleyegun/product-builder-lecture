@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from alias_pipeline.generate.state import GenEntry, GenState, save_state as save_gen_state
 from alias_pipeline.promo import run as promo_run
@@ -59,7 +60,8 @@ def a_only_short_pool():
 
 
 class FakeDeps:
-    def __init__(self, tmp: Path, pool, *, refstats=None, refstats_error=None, pool_error=None, env=None):
+    def __init__(self, tmp: Path, pool, *, refstats=None, refstats_error=None, pool_error=None, env=None,
+                 cutter=None):
         self.repo = tmp / "repo"
         content = self.repo / "content" / "promo"
         content.mkdir(parents=True, exist_ok=True)
@@ -71,6 +73,7 @@ class FakeDeps:
         self.env = env or {}
         self.clock = NOW
         self.calls: list[str] = []
+        self._cutter, self.cutter_loads = cutter, 0
 
     def now(self) -> datetime:
         return self.clock
@@ -99,6 +102,10 @@ class FakeDeps:
     def youtube(self):
         return "svc"
 
+    def cutter(self):
+        self.cutter_loads += 1
+        return self._cutter
+
 
 class FakeRender:
     """영상·카드 대신 작은 파일을 쓴다. fail_a: 실패할 render_a 호출 순번(0부터) — 파일을 반쯤 쓰고 예외."""
@@ -106,10 +113,12 @@ class FakeRender:
     def __init__(self, fail_a=(), fail_b=(), fail_card=False, on_a=None):
         self.fail_a, self.fail_b, self.fail_card, self.on_a = set(fail_a), set(fail_b), fail_card, on_a
         self.a_calls, self.b_calls, self.cards = [], [], []
+        self.a_args, self.b_themes = [], []
 
     def render_a(self, item, out, fonts, images, theme=None, hook=None, masks=None):
         n = len(self.a_calls)
         self.a_calls.append(item)
+        self.a_args.append({"theme": theme, "hook": hook, "masks": masks})
         Path(out).parent.mkdir(parents=True, exist_ok=True)
         Path(out).write_bytes(b"partial")
         if self.on_a:
@@ -124,6 +133,7 @@ class FakeRender:
     def render_b(self, song, out, fonts, theme=None):
         n = len(self.b_calls)
         self.b_calls.append(song)
+        self.b_themes.append(theme)
         Path(out).write_bytes(b"partial")
         if n in self.fail_b:
             raise RuntimeError("encode failed")
@@ -144,7 +154,7 @@ def fake_fetch(bad=()):
             else:
                 p = Path(cache_dir) / f"{q['question_id']}.jpg"
                 p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_bytes(b"jpg")
+                Image.new("RGB", (40, 30), (200, 100, 50)).save(p, "JPEG")
                 ok[q["question_id"]] = p
         return ok, failed
     return fetch
@@ -533,12 +543,148 @@ def test_local_promo_deps_youtube_never_opens_a_browser(tmp_path):
         d.youtube()
 
 
-def test_silhouette_falls_back_to_mosaic_until_cutter_exists(tmp_path, fakes):
-    deps = FakeDeps(tmp_path, big_pool(photos=8))
+FALL = "A silhouette: 실루엣 오려 내기 실패 → 모자이크로 대신"
+
+
+def mask_cutter(frac):
+    """사진 크기의 마스크를 돌려주는 가짜 cutter: 왼쪽 frac 비율이 흰색."""
+    calls = []
+
+    def cut(pic):
+        calls.append(pic.size)
+        m = Image.new("L", pic.size, 0)
+        m.paste(255, (0, 0, int(pic.size[0] * frac), pic.size[1]))
+        return m
+    cut.calls = calls
+    return cut
+
+
+def sil_deps(tmp_path, **kw):
+    deps = FakeDeps(tmp_path, big_pool(photos=8), **kw)
     save_state(auto(tmp_path) / "promo_state.json", PromoState(next_a=0))  # silhouette 부터
+    return deps
+
+
+def test_silhouette_uses_masks_when_cutter_ok(tmp_path, fakes):
+    cutter = mask_cutter(0.3)
+    deps = sil_deps(tmp_path, cutter=cutter)
     render = fakes()
     s = run(deps, tmp_path)
     assert s.status == "succeeded"
-    assert render.a_calls and all(it.format != "silhouette" for it in render.a_calls)
+    assert render.a_calls[0].format == "silhouette"
+    masks = render.a_args[0]["masks"]
+    assert set(masks) == {q["video_id"] for q in render.a_calls[0].questions}
+    assert FALL not in s.notes and deps.cutter_loads == 1
+    cache = deps.repo / "docs" / "private" / "promo" / ".cache"
+    for q in render.a_calls[0].questions:
+        assert (cache / f"{q['question_id']}.mask.png").exists()
+    assert "실루엣" in (day_dir(deps) / "pack.md").read_text(encoding="utf-8")
+
+
+def test_cached_mask_is_reused_without_cutter(tmp_path, fakes):
+    deps = sil_deps(tmp_path, cutter=mask_cutter(0.3))
+    fakes()
+    run(deps, tmp_path)
+    cutter2 = mask_cutter(0.3)
+    deps2 = sil_deps(tmp_path / "x", cutter=cutter2)
+    # 같은 repo 를 쓰도록 캐시를 복사한다
+    import shutil
+    shutil.copytree(deps.repo / "docs", deps2.repo / "docs", dirs_exist_ok=True)
+    (auto(tmp_path / "x")).mkdir(parents=True, exist_ok=True)
+    render = fakes()
+    s = run(deps2, tmp_path / "x")
+    assert s.status == "succeeded" and render.a_calls[0].format == "silhouette"
+    assert cutter2.calls == [] and deps2.cutter_loads == 0
+
+
+def test_silhouette_falls_back_to_mosaic_without_cutter(tmp_path, fakes):
+    deps = sil_deps(tmp_path, cutter=None)
+    render = fakes()
+    s = run(deps, tmp_path)
+    assert s.status == "succeeded"
+    assert all(it.format != "silhouette" for it in render.a_calls)
     assert render.a_calls[0].format == "mosaic"
-    assert s.notes.count("A silhouette: 실루엣 오려 내기 실패 → 모자이크로 대신") == 1
+    assert s.notes.count(FALL) == 1
+    assert "모자이크" in (day_dir(deps) / "pack.md").read_text(encoding="utf-8")
+    assert render.a_args[0]["hook"].bottom == "점점 선명해져요"
+
+
+def test_cutter_exception_falls_back_to_mosaic(tmp_path, fakes):
+    def boom(pic):
+        raise RuntimeError("onnx died")
+    deps = sil_deps(tmp_path, cutter=boom)
+    render = fakes()
+    s = run(deps, tmp_path)
+    assert s.status == "succeeded" and render.a_calls[0].format == "mosaic"
+    assert s.notes.count(FALL) == 1
+
+
+def test_bad_cutout_falls_back(tmp_path, fakes):
+    deps = sil_deps(tmp_path, cutter=mask_cutter(0.02))
+    render = fakes()
+    s = run(deps, tmp_path)
+    assert render.a_calls[0].format == "mosaic" and s.notes.count(FALL) == 1
+    cache = deps.repo / "docs" / "private" / "promo" / ".cache"
+    assert not list(cache.glob("*.mask.png"))
+
+
+def test_same_questions_after_fallback(tmp_path, fakes):
+    deps = sil_deps(tmp_path, cutter=None)
+    render = fakes()
+    run(deps, tmp_path)
+    st = load_state(auto(tmp_path) / "promo_state.json")
+    assert {q["question_id"] for q in render.a_calls[0].questions} <= set(st.used)
+
+
+def test_hook_failure_does_not_stop_run(tmp_path, fakes, monkeypatch):
+    deps = FakeDeps(tmp_path, big_pool())
+    render = fakes()
+    real = promo_run.hook_for
+    calls = []
+
+    def flaky(*a, **k):
+        calls.append(1)
+        if len(calls) == 1:
+            raise KeyError("bad")
+        return real(*a, **k)
+    monkeypatch.setattr(promo_run, "hook_for", flaky)
+    s = run(deps, tmp_path)
+    assert s.status == "succeeded" and any("실패" in x for x in s.short)
+    assert len(render.a_calls) == 1
+
+
+def test_neon_and_silhouette_fetch_photos(tmp_path, fakes):
+    fetched = []
+    base = fake_fetch()
+
+    def spy(http, qs, cache_dir):
+        fetched.extend(q["question_id"] for q in qs)
+        return base(http, qs, cache_dir)
+    for first in (0, 1):   # 0=silhouette, 1=emoji → 다음 칸 neon
+        fetched.clear()
+        deps = FakeDeps(tmp_path / str(first), big_pool(photos=8), cutter=mask_cutter(0.3))
+        save_state(auto(tmp_path / str(first)) / "promo_state.json", PromoState(next_a=[0, 2][first]))
+        fakes(fetch=spy)
+        s = run(deps, tmp_path / str(first))
+        assert s.status == "succeeded" and fetched
+
+
+def test_themes_differ_per_slot(tmp_path, fakes):
+    deps = FakeDeps(tmp_path, big_pool())
+    render = fakes()
+    s = run(deps, tmp_path)
+    assert len(render.a_args) == 2 and len(render.b_themes) >= 1
+    themes = [render.a_args[0]["theme"], render.a_args[1]["theme"], render.b_themes[0]]
+    assert len(set(themes)) == 3, themes
+    from datetime import date
+    from alias_pipeline.promo.theme import theme_for
+    assert themes == [theme_for(date(2026, 12, 17), 0), theme_for(date(2026, 12, 17), 1),
+                      theme_for(date(2026, 12, 17), 2)]
+
+
+def test_local_deps_cutter_never_raises(tmp_path, monkeypatch):
+    from alias_pipeline.promo import deps as deps_mod
+    from alias_pipeline.promo.deps import LocalPromoDeps
+    d = LocalPromoDeps.__new__(LocalPromoDeps)
+    monkeypatch.setattr(deps_mod, "load_cutter", lambda: (_ for _ in ()).throw(RuntimeError("x")))
+    assert d.cutter() is None
