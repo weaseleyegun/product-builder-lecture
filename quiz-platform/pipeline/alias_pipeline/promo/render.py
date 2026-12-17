@@ -13,6 +13,8 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from pydantic import BaseModel
 
+from .effects import pixelate
+
 W, H = 1080, 1920
 CARD_W, CARD_H = 1080, 1350
 FPS = 30
@@ -167,12 +169,6 @@ def _load_photo(path: Path, box: int) -> Image.Image:
     im = Image.open(path).convert("RGB")
     im.thumbnail((box, box), Image.LANCZOS)
     return im
-
-
-def pixelate(im: Image.Image, block: int) -> Image.Image:
-    w, h = im.size
-    small = im.resize((max(1, w // block), max(1, h // block)), Image.BOX)
-    return small.resize((w, h), Image.NEAREST)
 
 
 def _paste_center(img: Image.Image, photo: Image.Image, cy: int) -> None:
