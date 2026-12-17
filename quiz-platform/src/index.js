@@ -92,7 +92,11 @@ export default {
             return handleUserCreatedQuiz(request, supabase, env);
         }
         if (path === '/api/quiz-result' && method === 'POST') {
-            return handleQuizResult(request, supabase);
+            // 정답률 통계 함수는 서버 전용 키로만 부른다(공개 키로는 실행 권한 없음). 키는 Worker 비밀값이며 응답에 절대 넣지 않는다.
+            const statsClient = env.SUPABASE_SERVICE_ROLE_KEY
+                ? createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } })
+                : null;
+            return handleQuizResult(request, supabase, statsClient);
         }
         if (path === '/api/admin/drafts' || path.startsWith('/api/admin/drafts/')) {
             return handleDrafts(request, url, supabase, env);

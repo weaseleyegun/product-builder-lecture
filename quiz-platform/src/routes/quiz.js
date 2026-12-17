@@ -80,12 +80,19 @@ async function handleQuizPlay(url, supabase) {
 }
 
 // POST /api/quiz-result - Save game result and update stats
-async function handleQuizResult(request, supabase) {
+// statsClient: 서버 전용 키(service_role)로 만든 클라이언트. update_quiz_stats 는 공개 실행 권한을 거두므로(2026-12-17)
+// 이 키로만 부를 수 있다. 키가 아직 없으면(배포 전환 중) 예전처럼 공개 키 클라이언트로 부른다.
+async function handleQuizResult(request, supabase, statsClient = null) {
     try {
         const body = await request.json();
         const { quizId, correctCount, incorrectCount } = body;
 
         if (typeof quizId !== 'string' || !UUID_RE.test(quizId)) return errorResponse("quizId must be a uuid", 400);
+        // 한 판은 최대 100문제 → 정답·오답 수가 그 범위를 벗어나면 통계에 넣지 않는다(큰 숫자로 정답률을 망치는 요청 방지)
+        const countOk = (v) => v === undefined || (Number.isInteger(v) && v >= 0 && v <= 100);
+        if (!countOk(correctCount) || !countOk(incorrectCount) || (correctCount || 0) + (incorrectCount || 0) > 100) {
+            return errorResponse("correctCount/incorrectCount must be integers 0-100", 400);
+        }
 
         // Fetch current stats
         const { data: quiz, error: fetchErr } = await supabase
@@ -97,7 +104,7 @@ async function handleQuizResult(request, supabase) {
         if (fetchErr) return fetchErr.code === 'PGRST116' ? errorResponse('Quiz not found', 404) : errorResponse('Failed to load quiz stats', 503);
 
         // Try RPC first for security definitions
-        const { error: rpcErr } = await supabase.rpc('update_quiz_stats', {
+        const { error: rpcErr } = await (statsClient || supabase).rpc('update_quiz_stats', {
             q_id: quizId,
             add_correct: correctCount || 0,
             add_incorrect: incorrectCount || 0
