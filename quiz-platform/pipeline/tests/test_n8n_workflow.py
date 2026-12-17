@@ -169,3 +169,9 @@ def test_promo_start_conflict_or_unconfigured_is_a_failure_notice_not_a_loop():
         assert item["json"]["route"] == "fail" and item["json"]["message"].startswith("⚠️ 홍보 묶음 실패: ")
     (item,) = _promo_items(202, {"run_id": "promo-1"}, node="홍보 응답 판단")
     assert item["json"] == {"route": "poll", "run_id": "promo-1"}
+
+
+def test_promo_result_node_cannot_emit_an_empty_item_into_discord():
+    # alwaysOutputData 가 켜지면 skipped(항목 없음)가 빈 항목으로 바뀌어 message 없는 알림이 나간다.
+    assert not names["홍보 결과 판단"].get("alwaysOutputData")
+    assert not names["홍보 진행 확인"].get("alwaysOutputData")
