@@ -107,7 +107,7 @@ class FakeRender:
         self.fail_a, self.fail_b, self.fail_card, self.on_a = set(fail_a), set(fail_b), fail_card, on_a
         self.a_calls, self.b_calls, self.cards = [], [], []
 
-    def render_a(self, item, out, fonts, images):
+    def render_a(self, item, out, fonts, images, theme=None, hook=None, masks=None):
         n = len(self.a_calls)
         self.a_calls.append(item)
         Path(out).parent.mkdir(parents=True, exist_ok=True)
@@ -121,7 +121,7 @@ class FakeRender:
                 assert q["video_id"] in images
         return None
 
-    def render_b(self, song, out, fonts):
+    def render_b(self, song, out, fonts, theme=None):
         n = len(self.b_calls)
         self.b_calls.append(song)
         Path(out).write_bytes(b"partial")

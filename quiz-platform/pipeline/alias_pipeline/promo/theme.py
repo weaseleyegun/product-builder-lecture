@@ -85,18 +85,34 @@ def stroked_text(img: Image.Image, xy, text: str, font: ImageFont.FreeTypeFont, 
     d.text(xy, text, font=font, fill=fill, anchor=anchor, stroke_width=stroke, stroke_fill=OUTLINE)
 
 
-def hook_title(img: Image.Image, fonts: Fonts, line1: str, line2: str, pill: str, pill_color) -> None:
-    """흰 윗줄 + 노란 아랫줄 + 알약 모양 문구."""
-    stroked_text(img, (W // 2, 190), line1, _font(fonts.display, 118), WHITE)
-    stroked_text(img, (W // 2, 330), line2, _font(fonts.display, 140), YELLOW)
+TEXT_MAX_W = W - 2 * 80  # 큰 글자 한 줄의 최대 너비(테두리·그림자는 이 밖으로 조금 더 나간다)
+
+
+def fit_font(path, text: str, size: int, max_w: int = TEXT_MAX_W, min_size: int = 30) -> ImageFont.FreeTypeFont:
+    """한 줄이 max_w 안에 들어가도록 글자 크기를 줄인다(min_size 아래로는 줄이지 않음)."""
+    font = _font(path, size)
+    while size > min_size and font.getlength(text) > max_w:
+        size -= 4
+        font = _font(path, size)
+    return font
+
+
+def pill(img: Image.Image, fonts: Fonts, text: str, color, cy: int = 480) -> None:
+    """그림자 있는 알약 모양 문구(흰 테두리)."""
     d = ImageDraw.Draw(img)
-    f = _font(fonts.display, 62)
-    w = int(f.getlength(pill)) + 90
-    cy = 480
+    f = fit_font(fonts.display, text, 62, TEXT_MAX_W - 90)
+    w = int(f.getlength(text)) + 90
     d.rounded_rectangle((W // 2 - w // 2 + 6, cy - 50 + 8, W // 2 + w // 2 + 6, cy + 50 + 8), 30, fill=(0, 0, 0))
     d.rounded_rectangle((W // 2 - w // 2, cy - 50, W // 2 + w // 2, cy + 50), 30,
-                        fill=pill_color, outline=WHITE, width=6)
-    d.text((W // 2, cy), pill, font=f, fill=WHITE, anchor="mm")
+                        fill=color, outline=WHITE, width=6)
+    d.text((W // 2, cy), text, font=f, fill=WHITE, anchor="mm")
+
+
+def hook_title(img: Image.Image, fonts: Fonts, line1: str, line2: str, pill_text: str, pill_color) -> None:
+    """흰 윗줄 + 노란 아랫줄 + 알약 모양 문구. 긴 줄은 화면 너비에 맞게 글자를 줄인다."""
+    stroked_text(img, (W // 2, 190), line1, fit_font(fonts.display, line1, 118), WHITE)
+    stroked_text(img, (W // 2, 330), line2, fit_font(fonts.display, line2, 140), YELLOW)
+    pill(img, fonts, pill_text, pill_color)
 
 
 def number_badge(img: Image.Image, fonts: Fonts, n: int) -> None:
@@ -147,4 +163,4 @@ def progress_bar(img: Image.Image, fonts: Fonts, frac: float, seconds_left: int,
 
 
 def bottom_line(img: Image.Image, fonts: Fonts, text: str) -> None:
-    stroked_text(img, (W // 2, 1760), text, _font(fonts.display, 64), WHITE, stroke=9, shadow=False)
+    stroked_text(img, (W // 2, 1760), text, fit_font(fonts.display, text, 64), WHITE, stroke=9, shadow=False)

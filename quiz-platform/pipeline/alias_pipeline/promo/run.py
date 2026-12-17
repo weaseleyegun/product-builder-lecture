@@ -16,10 +16,12 @@ from ..auto.run import StepFailed
 from ..generate.state import _write_atomic, load_state as load_gen_state
 from .assets import fetch_images
 from .bgm import add_bgm, list_tracks, pick_track
+from .hooks import hook_for, real_rate
 from .pack import sync_pack, write_pack
 from .pick import REUSE_DAYS, AItem, CmItem, PackPlan, load_deny, load_emoji_table, pick_pack
 from .render import A_Q_SEC, END_SEC, load_fonts, render_a, render_b, render_card
 from .state import PromoState, load_state, save_state
+from .theme import theme_for
 from .upload import auto_upload
 
 PHOTO_RETRIES = 5   # 사진을 못 받은 문제를 빼고 다시 고르는 횟수
@@ -232,7 +234,9 @@ def run_promo(deps: PromoDeps, *, runs_dir: Path, run_id: str, force: bool = Fal
                 continue
             name = f"A{len(made_a) + 1}"
             out = day_dir / f"{name}.mp4"
-            if attempt(out, lambda: render_a(it, out, fonts, images), f"A {it.format} 영상"):
+            k = len(made_a)   # 만든 순서(0=A1, 1=A2)로 테마·자극 문구를 정한다
+            theme, hook = theme_for(today, k), hook_for(it.format, today, k, real_rate(it.questions[0]))
+            if attempt(out, lambda: render_a(it, out, fonts, images, theme, hook, None), f"A {it.format} 영상"):
                 made_a.append(it)
                 files[name] = out.name
                 track = pick_track(tracks, today, len(made_a) - 1)
@@ -251,7 +255,7 @@ def run_promo(deps: PromoDeps, *, runs_dir: Path, run_id: str, force: bool = Fal
             step("video_b")
             name = "B1" if not made_b else "B1b"
             out = day_dir / f"{name}.mp4"
-            if attempt(out, lambda: render_b(song, out, fonts), "B 영상"):
+            if attempt(out, lambda: render_b(song, out, fonts, theme_for(today, 2)), "B 영상"):
                 made_b.append(song)
                 files[name] = out.name
 

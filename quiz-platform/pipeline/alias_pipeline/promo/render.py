@@ -1,19 +1,24 @@
 """홍보용 세로 영상(소리 없음)과 커뮤니티 카드 그림 만들기.
 
-Pillow 로 장면을 그리고 imageio-ffmpeg(libx264)로 인코딩한다. 같은 장면은 한 번만 그려 재사용한다.
-팔레트: 어두운 남색 바탕 + 노란 강조 + 보라 보조 + 흰 글씨(휴대폰에서 대비가 큼).
+영상은 30fps 로 프레임마다 장면을 시각 t 에 맞춰 그린다(theme 키트 + effects 사진 효과).
+움직이지 않는 층(테마 배경+제목, 틀 속 사진)은 한 번만 만들어 두고 프레임마다 복사한 뒤 움직이는 부분만 얹는다.
+프레임은 제너레이터로 한 장씩 imageio-ffmpeg(libx264)에 흘려 보낸다(660장을 한꺼번에 들고 있지 않음).
+커뮤니티 카드는 예전 모습(남색 바탕 + 노란 강조) 그대로다.
 """
+import math
 import time
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
-from typing import Mapping
+from typing import Callable, Iterable, Mapping
 
 import imageio.v2 as imageio
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from pydantic import BaseModel
 
-from .effects import pixelate
+from .effects import cover, mosaic_block, neon, pixelate, silhouette
+from .hooks import BOTTOMS, Hook
 
 W, H = 1080, 1920
 CARD_W, CARD_H = 1080, 1350
@@ -22,9 +27,9 @@ MARGIN = 70  # 글이 들어가는 좌우 여백
 
 A_Q_SEC, A_ANSWER_SEC, END_SEC = 6, 2, 2
 B_COUNT_SEC, B_ANSWER_SEC = 10, 3
-A_QUESTION_SHOW = A_Q_SEC - A_ANSWER_SEC  # 문제 4초(카운트다운 4→1), 정답 2초
-MOSAIC_BLOCKS = (64, 32, 16, 8)
+A_QUESTION_SHOW = A_Q_SEC - A_ANSWER_SEC  # 문제 4초(남은 초 4→1), 정답 2초
 
+# 커뮤니티 카드 색(카드 모습은 바꾸지 않는다)
 BG = (15, 16, 32)
 PANEL = (30, 32, 62)
 ACCENT = (255, 210, 63)
@@ -66,6 +71,7 @@ def load_fonts(env: Mapping[str, str]) -> Fonts:
 
 # --- 글자 그리기 ---------------------------------------------------------------
 
+@lru_cache(maxsize=256)
 def _font(path: Path, size: int) -> ImageFont.FreeTypeFont:
     return ImageFont.truetype(str(path), size)
 
@@ -125,6 +131,19 @@ def draw_block(img: Image.Image, text: str, fonts: Fonts, cy: int, max_h: int, s
         y += line_h
 
 
+def stroked_block(img: Image.Image, text: str, font_path: Path, cy: int, max_h: int, size: int, fill,
+                  max_w: int | None = None, stroke: int = 10, min_size: int = 34, shadow: bool = True) -> None:
+    """굵은 테두리 글자를 여러 줄로. 테두리 두께까지 max_w 안에 들어가게 줄바꿈·축소한다."""
+    from .theme import stroked_text
+
+    max_w = max_w or (img.width - 2 * MARGIN)
+    font, lines, line_h = fit_lines(text, font_path, max_w - 2 * stroke - 8, max_h, size, min_size)
+    y = cy - len(lines) * line_h // 2
+    for ln in lines:
+        stroked_text(img, (img.width // 2, y + line_h // 2), ln, font, fill, stroke=stroke, shadow=shadow)
+        y += line_h
+
+
 def draw_emoji(img: Image.Image, text: str, fonts: Fonts, cy: int, size: int, max_w: int | None = None) -> None:
     """컬러 이모지(COLR 글꼴)를 RGBA 층에 그려 붙인다."""
     max_w = max_w or (img.width - 2 * MARGIN)
@@ -140,39 +159,255 @@ def _is_emoji(s: str) -> bool:
     return any(ord(c) >= 0x1F000 or 0x2600 <= ord(c) < 0x2C00 for c in s)
 
 
-def _base() -> Image.Image:
-    return Image.new("RGB", (W, H), BG)
-
-
-def _footer(img: Image.Image, fonts: Fonts) -> None:
-    ImageDraw.Draw(img).text((img.width // 2, img.height - 70), SITE_TEXT, font=_font(fonts.text, 40),
-                             fill=SOFT, anchor="mm")
-
-
-def _badge(img: Image.Image, fonts: Fonts, text: str, cy: int = 190) -> None:
-    d = ImageDraw.Draw(img)
-    font = _font(fonts.text, 54)
-    w = int(font.getlength(text)) + 90
-    d.rounded_rectangle((img.width // 2 - w // 2, cy - 48, img.width // 2 + w // 2, cy + 48), radius=48, fill=VIOLET)
-    d.text((img.width // 2, cy), text, font=font, fill=WHITE, anchor="mm")
-
-
-def _countdown(img: Image.Image, fonts: Fonts, n: int, cy: int = 1620) -> None:
-    d = ImageDraw.Draw(img)
-    d.ellipse((img.width // 2 - 110, cy - 110, img.width // 2 + 110, cy + 110), outline=ACCENT, width=14)
-    d.text((img.width // 2, cy - 6), str(n), font=_font(fonts.text, 150), fill=ACCENT, anchor="mm")
-
-
-# --- 사진 --------------------------------------------------------------------
-
 def _load_photo(path: Path, box: int) -> Image.Image:
     im = Image.open(path).convert("RGB")
     im.thumbnail((box, box), Image.LANCZOS)
     return im
 
 
-def _paste_center(img: Image.Image, photo: Image.Image, cy: int) -> None:
-    img.paste(photo, ((img.width - photo.width) // 2, cy - photo.height // 2))
+# --- 움직임 곡선 ------------------------------------------------------------------
+
+def _ease_out(x: float) -> float:
+    x = min(1.0, max(0.0, x))
+    return 1 - (1 - x) ** 3
+
+
+def _ease_back(x: float) -> float:
+    """0→1 로 가며 살짝 넘쳤다가 돌아온다(도장 튀어나오기)."""
+    x = min(1.0, max(0.0, x))
+    c = 1.70158
+    return 1 + (c + 1) * (x - 1) ** 3 + c * (x - 1) ** 2
+
+
+def shake_offset(t: float, dur: float = A_QUESTION_SHOW) -> int:
+    """마지막 3초 동안 사진 틀의 가로 흔들림(px). 끝으로 갈수록 조금 세지고 |값| ≤ 8."""
+    if t < dur - 3:
+        return 0
+    amp = 3 + 5 * min(1.0, (t - (dur - 3)) / 3)
+    return int(round(max(-8.0, min(8.0, amp * math.sin(2 * math.pi * 4 * t)))))
+
+
+def _pop(t: float) -> float:
+    """초가 바뀐 직후 약 6프레임 동안 1→0(숫자가 커졌다 돌아옴)."""
+    n = (t - math.floor(t + 1e-9)) * FPS
+    return max(0.0, 1 - n / 6)
+
+
+def _seconds_left(total: float, t: float) -> int:
+    return max(1, math.ceil(round(total - t, 6)))
+
+
+# --- 층 캐시 -------------------------------------------------------------------
+# 같은 문제의 정적 층은 프레임마다 다시 만들지 않는다. 한 편 렌더 시작 때 비워 메모리를 묶어 둔다.
+
+_cache: dict = {}
+_CACHE_MAX = 48
+
+
+def _cached(key, make: Callable):
+    if key not in _cache:
+        if len(_cache) >= _CACHE_MAX:
+            _cache.clear()
+        _cache[key] = make()
+    return _cache[key]
+
+
+def _theme():
+    from . import theme  # theme 이 render 를 import 하므로 여기서 늦게 가져온다
+
+    return theme
+
+
+BAR_COLORS = {"blue": (60, 230, 90), "purple": (255, 226, 40), "pink": (0, 230, 180)}
+NEON_COLORS = {"blue": (255, 230, 60), "purple": (0, 255, 180), "pink": (0, 255, 180)}
+INK_PANEL = (16, 16, 30)
+LIGHT_PANEL = (248, 246, 255)
+GREEN = (40, 200, 90)
+RED = (235, 30, 60)
+DARK_PILL = (20, 20, 30)
+PHOTO_RADIUS = 52  # theme.photo_frame 의 사진 모서리 둥글기와 같다
+
+QUESTION_TEXT = {"emoji": "이 이모지가 뜻하는 노래는?", "chosung": "초성으로 노래 제목 맞히기",
+                 "year": "이 곡이 발매된 해는?"}
+PHOTO_FORMATS = ("mosaic", "silhouette", "neon")
+
+
+def _box() -> tuple[int, int, int, int]:
+    return _theme().PHOTO_BOX
+
+
+def _box_size() -> tuple[int, int]:
+    x0, y0, x1, y1 = _box()
+    return x1 - x0, y1 - y0
+
+
+def _bg(theme: str) -> Image.Image:
+    return _cached(("bg", theme), lambda: _theme().background(theme))
+
+
+def _chrome() -> tuple[Image.Image, tuple[int, int], Image.Image]:
+    """틀(그림자+흰 테두리) RGBA 조각, 그 위치, 사진 자리 둥근 마스크."""
+    def make():
+        bw, bh = _box_size()
+        layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        _theme().photo_frame(layer, Image.new("RGB", (bw, bh), INK_PANEL))
+        bbox = layer.getbbox()
+        mask = Image.new("L", (bw, bh), 0)
+        ImageDraw.Draw(mask).rounded_rectangle((0, 0, bw, bh), PHOTO_RADIUS, fill=255)
+        return layer.crop(bbox), (bbox[0], bbox[1]), mask
+    return _cached(("chrome",), make)
+
+
+def _paste_framed(img: Image.Image, content: Image.Image, off: int = 0) -> None:
+    chrome, (cx, cy), mask = _chrome()
+    img.paste(chrome, (cx + off, cy), chrome)
+    x0, y0, _, _ = _box()
+    img.paste(content, (x0 + off, y0), mask)
+
+
+def _photo(images: dict[str, Path], q: dict) -> Image.Image:
+    path = images[q["video_id"]]
+
+    def make():
+        bw, bh = _box_size()
+        with Image.open(path) as im:
+            return cover(im.convert("RGB"), bw, bh)
+    return _cached(("photo", str(path)), make)
+
+
+def _silhouette(images, q, mask: Image.Image, fonts: Fonts) -> Image.Image:
+    path = images[q["video_id"]]
+
+    def make():
+        bw, bh = _box_size()
+        with Image.open(path) as im:
+            pic = im.convert("RGB")
+        m = mask.convert("L").resize(pic.size)
+        # 원본에서 오린 마스크를 사진과 같은 방식으로 잘라 틀에 맞춘다
+        return silhouette(cover(pic, bw, bh), cover(m, bw, bh), fonts.display)
+    return _cached(("sil", str(path), id(mask), str(fonts.display)), make)
+
+
+def _neon(images, q, theme: str, phase_k: int) -> Image.Image:
+    color = NEON_COLORS.get(theme, (0, 255, 180))
+    return _cached(("neon", str(images[q["video_id"]]), theme, phase_k),
+                   lambda: neon(_photo(images, q), color, phase_k / 10))
+
+
+def _panel() -> Image.Image:
+    return Image.new("RGB", _box_size(), INK_PANEL)
+
+
+def _year_panel(q: dict, fonts: Fonts, reveal: bool) -> Image.Image:
+    img = _panel()
+    bw, _ = _box_size()
+    stroked_block(img, f"{q.get('artist', '')} - {q.get('title', '')}", fonts.display, 150, 220, 68, WHITE,
+                  max_w=bw - 60, stroke=6, min_size=30, shadow=False)
+    d = ImageDraw.Draw(img)
+    answer = str(q.get("answer") or "")
+    tw, th, gap = 360, 230, 40
+    left = (bw - 2 * tw - gap) // 2
+    for i, opt in enumerate(q.get("prompt") or []):
+        col, row = i % 2, i // 2
+        x0, y0 = left + col * (tw + gap), 330 + row * (th + gap)
+        fill, outline = (40, 42, 80), WHITE
+        if reveal:
+            fill, outline = ((GREEN, WHITE) if str(opt) == answer else ((30, 30, 44), (90, 90, 110)))
+        d.rounded_rectangle((x0, y0, x0 + tw, y0 + th), radius=36, fill=fill, outline=outline, width=6)
+        f = _theme().fit_font(fonts.display, str(opt), 96, tw - 40)
+        d.text((x0 + tw // 2, y0 + th // 2), str(opt), font=f, fill=WHITE, anchor="mm")
+    return img
+
+
+def _text_content(fmt: str, q: dict, fonts: Fonts, reveal: bool) -> Image.Image:
+    """사진 없는 형식의 틀 속 그림(이모지·초성·보기 4개)."""
+    def make():
+        bw, bh = _box_size()
+        if fmt == "year":
+            return _year_panel(q, fonts, reveal)
+        if fmt == "emoji":  # 검은 음표 이모지도 보이도록 밝은 판
+            img = Image.new("RGB", (bw, bh), LIGHT_PANEL)
+            draw_emoji(img, str(q.get("prompt") or ""), fonts, bh // 2, 260, max_w=bw - 80)
+        else:  # chosung
+            img = _panel()
+            stroked_block(img, str(q.get("prompt") or ""), fonts.display, bh // 2, bh - 120, 190,
+                          _theme().YELLOW, max_w=bw - 60, stroke=8, min_size=40, shadow=False)
+        return img
+    return _cached(("text", fmt, q.get("question_id"), str(q.get("prompt")), str(q.get("answer")), reveal,
+                    str(fonts.display)), make)
+
+
+def _question_text(fmt: str, q: dict) -> str:
+    return QUESTION_TEXT.get(fmt) or str(q.get("prompt") or q.get("question_text") or "이 사진은?")
+
+
+def _q_base(fmt: str, q: dict, idx: int, count: int, fonts: Fonts, theme: str, hook: Hook | None) -> Image.Image:
+    """배경 + 제목(첫 문제는 자극 문구, 나머지는 문제 문구) + 알약 + 아래 안내 줄."""
+    def make():
+        th = _theme()
+        img = _bg(theme).copy()
+        if hook is not None:
+            th.hook_title(img, fonts, hook.line1, hook.line2, hook.pill, hook.pill_color)
+            bottom = hook.bottom
+        else:
+            stroked_block(img, _question_text(fmt, q), fonts.display, 270, 300, 100, WHITE, min_size=40)
+            th.pill(img, fonts, f"{idx + 1}/{count}", DARK_PILL)
+            bottom = BOTTOMS.get(fmt, "")
+        if bottom:
+            th.bottom_line(img, fonts, bottom)
+        return img
+    key = ("qbase", fmt, q.get("question_id"), str(q.get("prompt")), idx, count, theme,
+           hook.model_dump_json() if hook else None, str(fonts.display))
+    return _cached(key, make)
+
+
+def _a_base(theme: str) -> Image.Image:
+    return _bg(theme)
+
+
+def _stamp(fonts: Fonts) -> Image.Image:
+    """"정답!" 도장(RGBA, 살짝 기울임)."""
+    def make():
+        f = _font(fonts.display, 130)
+        text = "정답!"
+        tw = int(f.getlength(text))
+        w, h = tw + 120, 210
+        img = Image.new("RGBA", (w + 30, h + 30), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        d.rounded_rectangle((12, 16, w + 12, h + 16), 40, fill=(0, 0, 0, 255))
+        d.rounded_rectangle((0, 0, w, h), 40, fill=RED + (255,), outline=WHITE + (255,), width=10)
+        d.text((w // 2, h // 2), text, font=f, fill=WHITE + (255,), anchor="mm",
+               stroke_width=4, stroke_fill=(120, 0, 20, 255))
+        return img.rotate(6, expand=True, resample=Image.BICUBIC)
+    return _cached(("stamp", str(fonts.display)), make)
+
+
+def _paste_stamp(img: Image.Image, fonts: Fonts, t: float, cy: int = 300) -> None:
+    s = _ease_back(t / 0.3)
+    if s < 0.05:
+        return
+    st = _stamp(fonts)
+    if abs(s - 1) > 0.01:
+        st = st.resize((max(1, int(st.width * s)), max(1, int(st.height * s))), Image.BILINEAR)
+    img.paste(st, (W // 2 - st.width // 2, cy - st.height // 2), st)
+
+
+BAND_CY, BAND_H = 1645, 300
+
+
+def _band(text: str, fonts: Fonts) -> Image.Image:
+    """정답 글자 줄(RGBA, 가로 전체). 아래에서 올라오도록 위치만 바꿔 붙인다."""
+    def make():
+        layer = Image.new("RGBA", (W, BAND_H + 60), (0, 0, 0, 0))
+        stroked_block(layer, text, fonts.display, (BAND_H + 60) // 2, BAND_H, 120, _theme().YELLOW, min_size=36)
+        return layer
+    return _cached(("band", text, str(fonts.display)), make)
+
+
+def _paste_band(img: Image.Image, text: str, fonts: Fonts, t: float) -> None:
+    rise = int(round(240 * (1 - _ease_out(t / 0.35))))
+    layer = _band(text, fonts)
+    img.paste(layer, (0, BAND_CY - layer.height // 2 + rise), layer)
 
 
 # --- 장면 ----------------------------------------------------------------------
@@ -181,129 +416,209 @@ def _answer_text(q: dict) -> str:
     return str(q.get("answer") or "")
 
 
+def _need_mask(fmt: str, mask: Image.Image | None) -> None:
+    if fmt == "silhouette" and mask is None:
+        raise ValueError("silhouette 문제에 오려 낸 마스크가 없음")
+
+
 def a_question_frame(fmt: str, q: dict, idx: int, count: int, fonts: Fonts, images: dict[str, Path],
-                     block: int | None = None, countdown: int | None = None) -> Image.Image:
-    img = _base()
-    _badge(img, fonts, f"Q{idx + 1} / {count}")
-    prompt = q.get("prompt")
-    if fmt == "emoji":
-        draw_block(img, "이 이모지가 뜻하는 노래는?", fonts, 440, 220, 76, WHITE)
-        draw_emoji(img, str(prompt), fonts, 960, 300)
-    elif fmt == "chosung":
-        draw_block(img, "초성으로 노래 제목 맞히기", fonts, 440, 220, 76, WHITE)
-        draw_block(img, str(prompt), fonts, 960, 700, 170, ACCENT, min_size=60)
-    elif fmt == "year":
-        draw_block(img, "이 곡이 발매된 해는?", fonts, 380, 140, 76, WHITE)
-        draw_block(img, f"{q.get('artist', '')} - {q.get('title', '')}", fonts, 560, 260, 84, ACCENT, min_size=44)
-        d = ImageDraw.Draw(img)
-        font = _font(fonts.text, 90)
-        for i, opt in enumerate(prompt or []):
-            col, row = i % 2, i // 2
-            x0 = MARGIN + col * 470
-            y0 = 800 + row * 280
-            d.rounded_rectangle((x0, y0, x0 + 470 - 30, y0 + 230), radius=36, fill=PANEL, outline=VIOLET, width=6)
-            d.text((x0 + 220, y0 + 115), str(opt), font=font, fill=WHITE, anchor="mm")
-    else:  # mosaic
-        draw_block(img, str(prompt or "이 사진은?"), fonts, 380, 200, 76, WHITE)
-        photo = _load_photo(images[q["video_id"]], 940)
-        _paste_center(img, pixelate(photo, block or MOSAIC_BLOCKS[0]), 1010)
-    if countdown is not None:
-        _countdown(img, fonts, countdown)
-    _footer(img, fonts)
-    return img
-
-
-def a_answer_frame(fmt: str, q: dict, fonts: Fonts, images: dict[str, Path]) -> Image.Image:
-    img = _base()
-    _badge(img, fonts, "정답")
+                     theme: str, t: float, hook: Hook | None, mask: Image.Image | None = None) -> Image.Image:
+    """문제 화면 한 장. t 는 문제 안 경과 초(0~4). hook 은 첫 문제에만 넘긴다."""
+    _need_mask(fmt, mask)
+    img = _q_base(fmt, q, idx, count, fonts, theme, hook).copy()
     if fmt == "mosaic":
-        photo = _load_photo(images[q["video_id"]], 900)
-        _paste_center(img, photo, 760)
-        draw_block(img, _answer_text(q), fonts, 1500, 300, 120, ACCENT, min_size=50)
-    elif fmt == "year":
-        draw_block(img, f"{_answer_text(q)}년", fonts, 700, 300, 230, ACCENT)
-        draw_block(img, f"{q.get('artist', '')} - {q.get('title', '')}", fonts, 1100, 360, 84, WHITE, min_size=44)
+        content = pixelate(_photo(images, q), mosaic_block(t, A_QUESTION_SHOW))
+    elif fmt == "silhouette":
+        content = _silhouette(images, q, mask, fonts)
+    elif fmt == "neon":
+        content = _neon(images, q, theme, int(t * 10) % 10)
     else:
-        if fmt == "emoji":
-            draw_emoji(img, str(q.get("prompt")), fonts, 560, 200)
+        content = _text_content(fmt, q, fonts, reveal=False)
+    _paste_framed(img, content, shake_offset(t))
+    th = _theme()
+    th.number_badge(img, fonts, idx + 1)
+    th.progress_bar(img, fonts, 1 - t / A_QUESTION_SHOW, _seconds_left(A_QUESTION_SHOW, t),
+                    BAR_COLORS.get(theme, th.YELLOW), _pop(t))
+    return img
+
+
+def a_answer_frame(fmt: str, q: dict, fonts: Fonts, images: dict[str, Path], theme: str, t: float,
+                   mask: Image.Image | None = None) -> Image.Image:
+    """정답 화면 한 장. t 는 0~2. "정답!" 도장이 튀어나오고 정답 글자가 아래에서 올라온다."""
+    img = _a_base(theme).copy()
+    if fmt in PHOTO_FORMATS:
+        photo = _photo(images, q)
+        if fmt == "silhouette":
+            f = int(round(t * FPS))
+            content = Image.blend(Image.new("RGB", photo.size, WHITE), photo, f / 4) if f < 4 else photo
+        elif fmt == "neon":
+            a = t / 0.5
+            content = Image.blend(_neon(images, q, theme, 0), photo, a) if a < 1 else photo
         else:
-            draw_block(img, str(q.get("prompt")), fonts, 560, 260, 130, SOFT, min_size=50)
-        draw_block(img, _answer_text(q), fonts, 1100, 600, 110, ACCENT, min_size=44)
-    _footer(img, fonts)
+            content = photo
+    else:
+        content = _text_content(fmt, q, fonts, reveal=True)
+    _paste_framed(img, content)
+    _paste_stamp(img, fonts, t)
+    _paste_band(img, f"{_answer_text(q)}년" if fmt == "year" else _answer_text(q), fonts, t)
     return img
 
 
-def end_question_frame(fonts: Fonts) -> Image.Image:
-    img = _base()
-    draw_block(img, END_QUESTION_TEXT, fonts, H // 2, 600, 110, ACCENT)
-    _footer(img, fonts)
+def end_question_frame(fonts: Fonts, theme: str = "blue") -> Image.Image:
+    img = _bg(theme).copy()
+    stroked_block(img, END_QUESTION_TEXT, fonts.display, H // 2, 600, 130, _theme().YELLOW, stroke=12)
     return img
 
 
-def outro_frame(fonts: Fonts) -> Image.Image:
-    img = _base()
-    draw_block(img, OUTRO_TEXT, fonts, H // 2, 600, 100, WHITE)
-    ImageDraw.Draw(img).rectangle((MARGIN + 200, H // 2 + 160, W - MARGIN - 200, H // 2 + 176), fill=ACCENT)
+def outro_frame(fonts: Fonts, theme: str = "blue") -> Image.Image:
+    img = _bg(theme).copy()
+    stroked_block(img, OUTRO_TEXT, fonts.display, H // 2 - 40, 500, 110, WHITE, stroke=12)
+    ImageDraw.Draw(img).rounded_rectangle((MARGIN + 200, H // 2 + 200, W - MARGIN - 200, H // 2 + 222), 11,
+                                          fill=_theme().YELLOW)
     return img
 
 
-def b_question_frame(fonts: Fonts, countdown: int) -> Image.Image:
-    img = _base()
-    draw_block(img, B_QUESTION_TEXT, fonts, 620, 300, 130, WHITE)
-    draw_emoji(img, "🎧", fonts, 1000, 220)
-    _countdown(img, fonts, countdown, 1500)
-    _footer(img, fonts)
+B_TITLE = ("노래 듣고", B_QUESTION_TEXT)
+B_PILL = "찐팬만 아는 문제"
+B_BOTTOM = "몇 초 만에 맞혔어요?"
+EQ_BARS = 11
+
+
+def _b_base(fonts: Fonts, theme: str) -> Image.Image:
+    def make():
+        th = _theme()
+        img = _bg(theme).copy()
+        th.hook_title(img, fonts, B_TITLE[0], B_TITLE[1], B_PILL, RED)
+        th.bottom_line(img, fonts, B_BOTTOM)
+        return img
+    return _cached(("bbase", theme, str(fonts.display)), make)
+
+
+def _eq_panel(fonts: Fonts) -> Image.Image:
+    def make():
+        img = _panel()
+        draw_emoji(img, "🎧", fonts, 130, 130)
+        return img
+    return _cached(("eqpanel", str(fonts.emoji)), make)
+
+
+def _equalizer(fonts: Fonts, theme: str, t: float) -> Image.Image:
+    """소리 분석 없이 시간에 따라 움직이는 가짜 소리 막대."""
+    img = _eq_panel(fonts).copy()
+    d = ImageDraw.Draw(img)
+    bw, bh = _box_size()
+    bar_w, gap = 50, 22
+    left = (bw - EQ_BARS * bar_w - (EQ_BARS - 1) * gap) // 2
+    cy = bh // 2 + 70
+    glow = _theme().THEMES[theme].glow
+    for i in range(EQ_BARS):
+        a = 0.5 + 0.5 * math.sin(2 * math.pi * (1.3 + 0.17 * i) * t + i * 1.7)
+        b = 0.6 + 0.4 * math.sin(2 * math.pi * 0.45 * t + i * 0.9)
+        half = int(30 + 260 * a * b)
+        x0 = left + i * (bar_w + gap)
+        d.rounded_rectangle((x0, cy - half, x0 + bar_w, cy + half), 25,
+                            fill=_theme().YELLOW if i % 2 == 0 else glow)
     return img
 
 
-def b_answer_frame(song: dict, fonts: Fonts) -> Image.Image:
-    img = _base()
-    _badge(img, fonts, "정답")
-    draw_block(img, str(song.get("artist") or ""), fonts, 700, 260, 90, SOFT, min_size=44)
-    draw_block(img, str(song.get("title") or song.get("answer") or ""), fonts, 1020, 560, 130, ACCENT, min_size=48)
-    _footer(img, fonts)
+def b_question_frame(fonts: Fonts, theme: str, t: float) -> Image.Image:
+    """B 문제 화면 한 장. t 는 0~10."""
+    img = _b_base(fonts, theme).copy()
+    _paste_framed(img, _equalizer(fonts, theme, t), shake_offset(t, B_COUNT_SEC))
+    th = _theme()
+    th.progress_bar(img, fonts, 1 - t / B_COUNT_SEC, _seconds_left(B_COUNT_SEC, t),
+                    BAR_COLORS.get(theme, th.YELLOW), _pop(t))
+    return img
+
+
+def _b_answer_panel(song: dict, fonts: Fonts) -> Image.Image:
+    def make():
+        img = _eq_panel(fonts).copy()
+        bw, bh = _box_size()
+        stroked_block(img, str(song.get("artist") or ""), fonts.display, bh // 2 + 40, bh - 300, 110, WHITE,
+                      max_w=bw - 60, stroke=8, min_size=34, shadow=False)
+        return img
+    return _cached(("banswer", str(song.get("artist")), str(fonts.display), str(fonts.emoji)), make)
+
+
+def b_answer_frame(song: dict, fonts: Fonts, theme: str = "pink", t: float = 1.0) -> Image.Image:
+    """B 정답 화면 한 장. 틀 속에 가수, 아래에서 곡 제목이 올라온다."""
+    img = _bg(theme).copy()
+    _paste_framed(img, _b_answer_panel(song, fonts))
+    _paste_stamp(img, fonts, t)
+    _paste_band(img, str(song.get("title") or song.get("answer") or ""), fonts, t)
     return img
 
 
 # --- 인코딩 --------------------------------------------------------------------
 
-def _encode(schedule: list[tuple[Image.Image, int]], out: Path) -> RenderResult:
-    """(그림, 프레임 수) 목록을 mp4 로. 같은 그림은 배열을 한 번만 만든다."""
+def _encode(frames: Iterable[Image.Image], out: Path) -> RenderResult:
+    """프레임을 한 장씩 받아 mp4 로 쓴다(스트리밍). 바로 앞과 같은 그림 객체면 배열을 다시 만들지 않는다."""
     t0 = time.perf_counter()
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     total = 0
     writer = imageio.get_writer(str(out), fps=FPS, codec="libx264", pixelformat="yuv420p", macro_block_size=8,
                                 output_params=["-preset", "veryfast", "-movflags", "+faststart"])
+    last, arr = None, None
     try:
-        for im, n in schedule:
-            arr = np.asarray(im.convert("RGB"))
-            for _ in range(n):
-                writer.append_data(arr)
-            total += n
+        for im in frames:
+            if im is not last:
+                arr = np.asarray(im if im.mode == "RGB" else im.convert("RGB"))
+                last = im
+            writer.append_data(arr)
+            total += 1
     finally:
         writer.close()
     return RenderResult(path=out, seconds=round(time.perf_counter() - t0, 2), frames=total)
 
 
-def render_a(item, out: Path, fonts: Fonts, images: dict[str, Path]) -> RenderResult:
+def _hold(img: Image.Image, seconds: int):
+    for _ in range(seconds * FPS):
+        yield img
+
+
+def render_a(item, out: Path, fonts: Fonts, images: dict[str, Path], theme: str, hook: Hook,
+             masks: dict[str, Image.Image] | None = None) -> RenderResult:
+    """A 영상 22초: 문제(4초)+정답(2초) x3 → 끝 질문 2초 → 아웃트로 2초. masks 키는 video_id."""
     fmt, qs = item.format, item.questions
-    sched: list[tuple[Image.Image, int]] = []
-    for i, q in enumerate(qs):
-        for s in range(A_QUESTION_SHOW):  # 1초마다 카운트다운(모자이크는 블록도 같이 풀림)
-            block = MOSAIC_BLOCKS[min(s, len(MOSAIC_BLOCKS) - 1)] if fmt == "mosaic" else None
-            sched.append((a_question_frame(fmt, q, i, len(qs), fonts, images, block, A_QUESTION_SHOW - s), FPS))
-        sched.append((a_answer_frame(fmt, q, fonts, images), A_ANSWER_SEC * FPS))
-    sched.append((end_question_frame(fonts), END_SEC * FPS))
-    sched.append((outro_frame(fonts), END_SEC * FPS))
-    return _encode(sched, out)
+    masks = masks or {}
+    qmasks = [masks.get(q.get("video_id")) for q in qs]
+    for m in qmasks:  # 인코딩을 시작하기 전에 확인해 반쯤 쓴 파일을 만들지 않는다
+        _need_mask(fmt, m)
+    _cache.clear()
+
+    def frames():
+        for i, (q, m) in enumerate(zip(qs, qmasks)):
+            for f in range(A_QUESTION_SHOW * FPS):
+                yield a_question_frame(fmt, q, i, len(qs), fonts, images, theme, f / FPS,
+                                       hook if i == 0 else None, m)
+            for f in range(A_ANSWER_SEC * FPS):
+                yield a_answer_frame(fmt, q, fonts, images, theme, f / FPS, m)
+        yield from _hold(end_question_frame(fonts, theme), END_SEC)
+        yield from _hold(outro_frame(fonts, theme), END_SEC)  # 첫 화면과 같은 테마 → 반복 재생이 이어짐
+
+    try:
+        return _encode(frames(), out)
+    finally:
+        _cache.clear()
 
 
-def render_b(song: dict, out: Path, fonts: Fonts) -> RenderResult:
-    sched = [(b_question_frame(fonts, B_COUNT_SEC - s), FPS) for s in range(B_COUNT_SEC)]
-    sched.append((b_answer_frame(song, fonts), B_ANSWER_SEC * FPS))
-    sched.append((outro_frame(fonts), END_SEC * FPS))
-    return _encode(sched, out)
+def render_b(song: dict, out: Path, fonts: Fonts, theme: str) -> RenderResult:
+    """B 영상 15초: 소리 막대 10초 → 정답 3초 → 아웃트로 2초."""
+    _cache.clear()
+
+    def frames():
+        for f in range(B_COUNT_SEC * FPS):
+            yield b_question_frame(fonts, theme, f / FPS)
+        for f in range(B_ANSWER_SEC * FPS):
+            yield b_answer_frame(song, fonts, theme, f / FPS)
+        yield from _hold(outro_frame(fonts, theme), END_SEC)
+
+    try:
+        return _encode(frames(), out)
+    finally:
+        _cache.clear()
 
 
 # --- 커뮤니티 카드 -----------------------------------------------------------------
