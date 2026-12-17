@@ -301,8 +301,8 @@ def test_scrubs_secrets_from_error(tmp_path, fakes):
 
 def test_failed_photo_is_replaced_by_another_question(tmp_path, fakes):
     deps = FakeDeps(tmp_path, big_pool(photos=8))
-    # 오늘 A 순번을 모자이크에서 시작
-    save_state(auto(tmp_path) / "promo_state.json", PromoState(next_a=2))
+    # 오늘 A 순번을 모자이크(4번)에서 시작
+    save_state(auto(tmp_path) / "promo_state.json", PromoState(next_a=4))
     render = fakes(fetch=fake_fetch(bad={"p0", "p1", "p2", "p3"}))
     s = run(deps, tmp_path)
     assert s.status == "succeeded"
@@ -531,3 +531,14 @@ def test_local_promo_deps_youtube_never_opens_a_browser(tmp_path):
     d.repo = tmp_path
     with pytest.raises(LoginNeeded):
         d.youtube()
+
+
+def test_silhouette_falls_back_to_mosaic_until_cutter_exists(tmp_path, fakes):
+    deps = FakeDeps(tmp_path, big_pool(photos=8))
+    save_state(auto(tmp_path) / "promo_state.json", PromoState(next_a=0))  # silhouette 부터
+    render = fakes()
+    s = run(deps, tmp_path)
+    assert s.status == "succeeded"
+    assert render.a_calls and all(it.format != "silhouette" for it in render.a_calls)
+    assert render.a_calls[0].format == "mosaic"
+    assert s.notes.count("A silhouette: 실루엣 오려 내기 실패 → 모자이크로 대신") == 1

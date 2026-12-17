@@ -18,7 +18,7 @@ from .assets import fetch_images
 from .bgm import add_bgm, list_tracks, pick_track
 from .hooks import hook_for, real_rate
 from .pack import sync_pack, write_pack
-from .pick import REUSE_DAYS, AItem, CmItem, PackPlan, load_deny, load_emoji_table, pick_pack
+from .pick import PHOTO_FORMATS, REUSE_DAYS, AItem, CmItem, PackPlan, load_deny, load_emoji_table, pick_pack
 from .render import A_Q_SEC, END_SEC, load_fonts, render_a, render_b, render_card
 from .state import PromoState, load_state, save_state
 from .theme import theme_for
@@ -104,7 +104,7 @@ def _prune(used: dict[str, str], today: date) -> dict[str, str]:
 
 
 def _photo_questions(plan: PackPlan) -> list[dict]:
-    qs = [q for it in plan.a if it.format == "mosaic" for q in it.questions]
+    qs = [q for it in plan.a if it.format in PHOTO_FORMATS for q in it.questions]
     if plan.cm:
         qs += [q for q in plan.cm.questions if q.get("kind") == "photo"]
     return qs
@@ -229,9 +229,12 @@ def run_promo(deps: PromoDeps, *, runs_dir: Path, run_id: str, force: bool = Fal
         made_a: list[AItem] = []
         for it in plan.a:
             step("video_a")
-            if it.format == "mosaic" and any(q["video_id"] not in images for q in it.questions):
+            if it.format in PHOTO_FORMATS and any(q["video_id"] not in images for q in it.questions):
                 short.append(f"A {it.format}: 사진이 없어 건너뜀")
                 continue
+            if it.format == "silhouette":   # 오려 내기(Task 6) 전까지는 같은 문제로 모자이크 영상을 만든다
+                s.notes.append("A silhouette: 실루엣 오려 내기 실패 → 모자이크로 대신")
+                it = it.model_copy(update={"format": "mosaic"})
             name = f"A{len(made_a) + 1}"
             out = day_dir / f"{name}.mp4"
             k = len(made_a)   # 만든 순서(0=A1, 1=A2)로 테마·자극 문구를 정한다

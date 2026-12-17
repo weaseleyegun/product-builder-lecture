@@ -17,7 +17,9 @@ from alias_pipeline.promo.chosung import chosung
 from alias_pipeline.promo.state import PromoState
 from alias_pipeline.text import norm
 
-A_FORMATS = ("emoji", "chosung", "mosaic", "year")
+# 사진·글자 번갈아: 평소 2칸 전진이라 하루 = 사진 형식 1 + 글자 형식 1
+A_FORMATS = ("silhouette", "emoji", "neon", "chosung", "mosaic", "year")
+PHOTO_FORMATS = ("silhouette", "neon", "mosaic")  # 사진 문제를 쓰는 형식
 CM_REFS = ("cm_kpop", "cm_anime")
 REUSE_DAYS = 60
 A_PER_DAY = 2
@@ -192,6 +194,8 @@ def _a_maker(fmt: str, table: dict) -> Callable[[dict], dict | None]:
     return {
         "emoji": lambda q: _emoji_prompt(q, table),
         "chosung": _chosung_prompt,
+        "silhouette": _mosaic_prompt,
+        "neon": _mosaic_prompt,
         "mosaic": _mosaic_prompt,
         "year": _year_prompt,
     }[fmt]
