@@ -5,6 +5,9 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from alias_pipeline.promo import effects
+from alias_pipeline.promo.render import load_fonts
+
+DISPLAY = load_fonts({}).display
 
 
 def test_cover_fills_box_from_tall_small_image():
@@ -38,7 +41,7 @@ def test_silhouette_paints_mask_dark():
     pic = Image.new("RGB", (200, 300), (30, 160, 90))
     mask = Image.new("L", (200, 300), 0)
     ImageDraw.Draw(mask).rectangle((60, 120, 140, 260), fill=255)
-    out = effects.silhouette(pic, mask)
+    out = effects.silhouette(pic, mask, DISPLAY)
     assert out.size == pic.size
     assert out.getpixel((100, 200)) == (12, 10, 20)
     assert out.getpixel((5, 290)) != (12, 10, 20)
@@ -60,3 +63,10 @@ def test_neon_is_mostly_dark_with_bright_edges():
 def test_load_cutter_none_without_rembg(monkeypatch):
     monkeypatch.setitem(sys.modules, "rembg", None)
     assert effects.load_cutter() is None
+
+
+def test_silhouette_draws_large_question_mark_with_empty_mask():
+    pic = Image.new("RGB", (400, 600), (30, 160, 90))
+    out = effects.silhouette(pic, Image.new("L", (400, 600), 0), DISPLAY)
+    top = np.asarray(out.crop((0, 0, 400, 180)).convert("L"))
+    assert (top < 60).sum() > 800  # 큰 ? 가 위쪽에 그려져야 한다

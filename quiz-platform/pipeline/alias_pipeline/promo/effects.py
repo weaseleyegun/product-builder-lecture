@@ -10,7 +10,6 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 # RGB 사진 -> 같은 크기 L 마스크(255 = 주인공)
 Cutter = Callable[[Image.Image], Image.Image]
 
-_QMARK_FONT = Path("C:/Users/main/AppData/Local/Microsoft/Windows/Fonts/Pretendard-Black.otf")
 _INK = (12, 10, 20)
 
 
@@ -72,8 +71,11 @@ def cutout_ok(mask: Image.Image) -> bool:
     return 0.05 <= ratio <= 0.85
 
 
-def silhouette(pic: Image.Image, mask: Image.Image) -> Image.Image:
-    """주인공을 어두운 실루엣으로 칠하고 바탕은 노랑->주황 그라데이션, 위에 큰 ? 를 얹는다."""
+def silhouette(pic: Image.Image, mask: Image.Image, font_path: Path) -> Image.Image:
+    """주인공을 어두운 실루엣으로 칠하고 바탕은 노랑->주황 그라데이션, 위에 큰 ? 를 얹는다.
+
+    font_path 는 호출한 쪽이 정한 제목 글꼴(fonts.display)이다.
+    """
     w, h = pic.size
     y = np.linspace(0, 1, h)[:, None, None]
     grad = np.array((255, 240, 150)) * (1 - y) + np.array((255, 140, 60)) * y
@@ -81,9 +83,6 @@ def silhouette(pic: Image.Image, mask: Image.Image) -> Image.Image:
     ink = Image.new("RGB", (w, h), _INK)
     m = mask.convert("L").resize((w, h))
     out = Image.composite(ink, bg, m)
-    try:
-        font = ImageFont.truetype(str(_QMARK_FONT), 150)
-    except OSError:
-        font = ImageFont.load_default()
+    font = ImageFont.truetype(str(font_path), 150)
     ImageDraw.Draw(out).text((w // 2, int(h * 0.14)), "?", font=font, fill=_INK, anchor="mm")
     return out
