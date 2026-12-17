@@ -6,3 +6,5 @@ uvicorn>=0.30
 Pillow>=11
 imageio>=2.34
 imageio-ffmpeg>=0.5
+google-api-python-client>=2.200
+google-auth-oauthlib>=1.2
