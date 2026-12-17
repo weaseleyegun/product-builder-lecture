@@ -147,7 +147,7 @@ cd pipeline
 .venv\Scripts\pip install -r requirements-promo-extra.txt
 ```
 
-- 처음 쓸 때 모델(약 170MB)을 인터넷에서 한 번 내려받는다(사용자 폴더 `.u2net` 에 저장). 그 뒤에는 네트워크가 필요 없다.
+- 처음 쓸 때 모델 `isnet-general-use`(약 170MB)를 인터넷에서 한 번 내려받는다(사용자 폴더 `~/.rembg/models/` 에 저장). 그 뒤에는 네트워크가 필요 없다.
 - 설치 후 서비스(8765)를 다시 시작해야 반영된다.
 - 지우려면 `pip uninstall rembg`. 지워도 영상은 계속 만들어진다(모자이크로 대체).
 

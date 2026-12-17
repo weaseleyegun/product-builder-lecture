@@ -41,9 +41,9 @@ class Hook(BaseModel):
 
 
 def real_rate(q: dict) -> int | None:
-    """플레이 수가 충분하고 정답률이 숫자일 때만 반올림한 정수(0~100), 아니면 None."""
+    """끝까지 푼(기록된) 게임 수 game_count 가 충분하고 정답률이 숫자일 때만 반올림한 정수(0~100), 아니면 None."""
     try:
-        if int(q.get("play_count")) < MIN_PLAYS:
+        if int(q.get("game_count")) < MIN_PLAYS:
             return None
         rate = float(q.get("correct_rate"))
     except (TypeError, ValueError):
