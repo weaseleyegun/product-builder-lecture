@@ -1,5 +1,4 @@
 """홍보 쇼츠 사진 효과 테스트."""
-import sys
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -60,27 +59,11 @@ def test_neon_is_mostly_dark_with_bright_edges():
     assert px.max() > 150
 
 
-def test_load_cutter_none_without_rembg(monkeypatch):
-    monkeypatch.setitem(sys.modules, "rembg", None)
-    assert effects.load_cutter() is None
-
-
 def test_silhouette_draws_large_question_mark_with_empty_mask():
     pic = Image.new("RGB", (400, 600), (30, 160, 90))
     out = effects.silhouette(pic, Image.new("L", (400, 600), 0), DISPLAY)
     top = np.asarray(out.crop((0, 0, 400, 180)).convert("L"))
     assert (top < 60).sum() > 800  # 큰 ? 가 위쪽에 그려져야 한다
-
-
-def test_load_cutter_pins_small_model(monkeypatch):
-    import types
-
-    seen = []
-    fake = types.SimpleNamespace(new_session=lambda *a, **k: seen.append((a, k)) or object(), remove=None)
-    monkeypatch.setitem(sys.modules, "rembg", fake)
-    assert effects.load_cutter() is not None
-    assert seen == [((effects.CUTTER_MODEL,), {})]
-    assert effects.CUTTER_MODEL == "isnet-general-use"  # 약 170MB, 기본값(bria 1GB) 대신
 
 
 def test_silhouette_hard_edges_hide_inner_detail():
@@ -93,3 +76,52 @@ def test_silhouette_hard_edges_hide_inner_detail():
     bg = out[120, 100]
     ink = out[180, 100]
     assert bg > 150 and ink < 60
+
+
+# --- 3D 줌(깊이 시차) -------------------------------------------------------------
+
+def _xgrad(w=300, h=200) -> Image.Image:
+    """빨강 채널 = 가로 위치(0~255). 표본을 어디서 가져왔는지 읽을 수 있다."""
+    a = np.zeros((h, w, 3), np.float32)
+    a[..., 0] = np.linspace(0, 255, w, dtype=np.float32)
+    a[..., 1] = 128
+    return Image.fromarray(a.round().astype("uint8"))
+
+
+def test_dolly_starts_at_the_photo():
+    pic = _xgrad()
+    d = effects.Dolly(pic, Image.new("L", pic.size, 200))
+    a = np.asarray(d.frame(0.0)).astype(int)
+    assert np.abs(a - np.asarray(pic).astype(int)).max() <= 1
+
+
+def test_dolly_zooms_in_and_near_pixels_move_more():
+    w, h = 300, 200
+    pic = _xgrad(w, h)
+    depth = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(depth).rectangle((0, 0, w - 1, h // 2 - 1), fill=255)   # 위 절반 = 가깝다
+    d = effects.Dolly(pic, depth)
+    src_x = np.asarray(d.frame(1.0))[..., 0].astype(float) * (w - 1) / 255   # 표본을 가져온 x 위치
+    far_row, near_row = src_x[int(h * 0.85)], src_x[int(h * 0.15)]
+    # 줌: 표본 폭이 1/1.12 로 좁아진다(1.12배 확대)
+    span = far_row[w - 20] - far_row[20]
+    assert abs(span / (w - 40) - 1 / 1.12) < 0.03
+    # 가까운 곳은 먼 곳보다 약 4% 폭만큼 더 움직인다
+    mid = slice(w // 3, 2 * w // 3)
+    shift = float((near_row[mid] - far_row[mid]).mean())
+    assert 0.03 * w < shift < 0.05 * w
+
+
+def test_dolly_has_no_holes_at_edges():
+    pic = Image.new("RGB", (240, 320), (200, 180, 160))
+    depth = Image.fromarray(np.random.default_rng(0).integers(0, 255, (320, 240), dtype=np.uint8))
+    d = effects.Dolly(pic, depth)
+    for p in (0.0, 0.3, 0.7, 1.0):
+        a = np.asarray(d.frame(p)).astype(int)
+        assert a.shape == (320, 240, 3) and np.abs(a - [200, 180, 160]).max() <= 1
+
+
+def test_dolly_frames_change_over_time():
+    pic = Image.fromarray(np.random.default_rng(1).integers(0, 255, (200, 300, 3), dtype=np.uint8))
+    d = effects.Dolly(pic, Image.new("L", (300, 200), 128))
+    assert not np.array_equal(np.asarray(d.frame(0.4)), np.asarray(d.frame(0.8)))

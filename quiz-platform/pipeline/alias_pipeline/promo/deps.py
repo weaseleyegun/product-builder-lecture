@@ -8,10 +8,11 @@ from typing import Any
 
 from ..auto.deps import read_dev_vars
 from ..generate.deps import LocalGenDeps
-from .effects import load_cutter
+from .models import load_cutter, load_depth
 
 PROMO_CLI = "scripts/promo_pool.mjs"
-PROMO_KEYS = ("PROMO_FONT", "PROMO_DISPLAY_FONT", "PROMO_EMOJI_FONT", "PROMO_SYNC_DIR", "PROMO_BGM_DIR", "PROMO_AUTO_UPLOAD")
+PROMO_KEYS = ("PROMO_FONT", "PROMO_DISPLAY_FONT", "PROMO_EMOJI_FONT", "PROMO_SYNC_DIR", "PROMO_BGM_DIR", "PROMO_AUTO_UPLOAD",
+              "PROMO_MODEL_DIR")
 
 
 class LocalPromoDeps(LocalGenDeps):
@@ -28,8 +29,17 @@ class LocalPromoDeps(LocalGenDeps):
         return load_service(self.repo / "docs" / "private" / "youtube", interactive=False)
 
     def cutter(self) -> Any:
-        """실루엣용 누끼 함수. 없거나 불러오다 실패하면 None(절대 예외를 던지지 않는다)."""
+        """실루엣용 누끼 함수 (모델 이름, 사진) -> 마스크. 없거나 불러오다 실패하면 None(절대 예외를 던지지 않는다).
+
+        모델 폴더는 PROMO_MODEL_DIR(기본 ~/.quizrank-models). 세션은 처음 쓸 때 열어 이 실행 동안 다시 쓴다."""
         try:
-            return load_cutter()
+            return load_cutter(self.promo_env().get("PROMO_MODEL_DIR"))
+        except Exception:  # noqa: BLE001
+            return None
+
+    def depth(self) -> Any:
+        """3D 줌용 깊이 함수 사진 -> 깊이 지도. 없거나 실패하면 None(절대 예외를 던지지 않는다)."""
+        try:
+            return load_depth(self.promo_env().get("PROMO_MODEL_DIR"))
         except Exception:  # noqa: BLE001
             return None

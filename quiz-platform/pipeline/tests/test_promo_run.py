@@ -61,7 +61,7 @@ def a_only_short_pool():
 
 class FakeDeps:
     def __init__(self, tmp: Path, pool, *, refstats=None, refstats_error=None, pool_error=None, env=None,
-                 cutter=None):
+                 cutter=None, depth=None):
         self.repo = tmp / "repo"
         content = self.repo / "content" / "promo"
         content.mkdir(parents=True, exist_ok=True)
@@ -74,6 +74,7 @@ class FakeDeps:
         self.clock = NOW
         self.calls: list[str] = []
         self._cutter, self.cutter_loads = cutter, 0
+        self._depth, self.depth_loads = depth, 0
 
     def now(self) -> datetime:
         return self.clock
@@ -106,6 +107,10 @@ class FakeDeps:
         self.cutter_loads += 1
         return self._cutter
 
+    def depth(self):
+        self.depth_loads += 1
+        return self._depth
+
 
 class FakeRender:
     """영상·카드 대신 작은 파일을 쓴다. fail_a: 실패할 render_a 호출 순번(0부터) — 파일을 반쯤 쓰고 예외."""
@@ -115,10 +120,10 @@ class FakeRender:
         self.a_calls, self.b_calls, self.cards = [], [], []
         self.a_args, self.b_themes = [], []
 
-    def render_a(self, item, out, fonts, images, theme=None, hook=None, masks=None):
+    def render_a(self, item, out, fonts, images, theme=None, hook=None, masks=None, depths=None):
         n = len(self.a_calls)
         self.a_calls.append(item)
-        self.a_args.append({"theme": theme, "hook": hook, "masks": masks})
+        self.a_args.append({"theme": theme, "hook": hook, "masks": masks, "depths": depths})
         Path(out).parent.mkdir(parents=True, exist_ok=True)
         Path(out).write_bytes(b"partial")
         if self.on_a:
@@ -547,12 +552,16 @@ def test_local_promo_deps_youtube_never_opens_a_browser(tmp_path):
 FALL = "A silhouette: 실루엣 오려 내기 실패 → 모자이크로 대신"
 
 
-def mask_cutter(frac):
-    """사진 크기의 마스크를 돌려주는 가짜 cutter: 왼쪽 frac 비율이 흰색."""
+def mask_cutter(frac, only=None):
+    """사진 크기의 마스크를 돌려주는 가짜 cutter(모델 이름, 사진): 왼쪽 frac 비율이 흰색.
+    only 가 있으면 그 모델 말고는 '파일 없음' 으로 실패한다."""
     calls = []
 
-    def cut(pic):
-        calls.append(pic.size)
+    def cut(name, pic):
+        if only and name != only:
+            calls.append((name, "missing"))
+            raise FileNotFoundError(name)
+        calls.append((name, pic.size))
         m = Image.new("L", pic.size, 0)
         m.paste(255, (0, 0, int(pic.size[0] * frac), pic.size[1]))
         return m
@@ -611,7 +620,7 @@ def test_silhouette_falls_back_to_mosaic_without_cutter(tmp_path, fakes):
 
 
 def test_cutter_exception_falls_back_to_mosaic(tmp_path, fakes):
-    def boom(pic):
+    def boom(name, pic):
         raise RuntimeError("onnx died")
     deps = sil_deps(tmp_path, cutter=boom)
     render = fakes()
@@ -689,3 +698,108 @@ def test_local_deps_cutter_never_raises(tmp_path, monkeypatch):
     d = LocalPromoDeps.__new__(LocalPromoDeps)
     monkeypatch.setattr(deps_mod, "load_cutter", lambda: (_ for _ in ()).throw(RuntimeError("x")))
     assert d.cutter() is None
+
+
+# --- 종류별 누끼 모델 고르기 + 깊이 지도 ---------------------------------------------
+
+def test_silhouette_tries_candidates_for_the_quiz_type(tmp_path, fakes):
+    cutter = mask_cutter(0.3)
+    deps = FakeDeps(tmp_path, [*big_pool(photos=0)] + [photo(f"p{i}", f"qp{i}", title="4세대 아이돌 얼굴 퀴즈")
+                                                     for i in range(8)], cutter=cutter)
+    save_state(auto(tmp_path) / "promo_state.json", PromoState(next_a=0))
+    render = fakes()
+    s = run(deps, tmp_path)
+    assert s.status == "succeeded" and render.a_calls[0].format == "silhouette"
+    names = [n for n, _ in cutter.calls]
+    assert names[:3] == ["birefnet-lite", "u2net_human_seg", "isnet-general-use"]
+    assert FALL not in s.notes
+
+
+def test_silhouette_skips_missing_models(tmp_path, fakes):
+    cutter = mask_cutter(0.3, only="isnet-general-use")   # birefnet 파일이 없는 PC
+    deps = sil_deps(tmp_path, cutter=cutter)
+    render = fakes()
+    s = run(deps, tmp_path)
+    assert render.a_calls[0].format == "silhouette" and FALL not in s.notes
+    assert ("birefnet-lite", "missing") in cutter.calls
+
+
+def fake_depth(calls=None, boom=False):
+    calls = [] if calls is None else calls
+
+    def depth(pic):
+        calls.append(pic.size)
+        if boom:
+            raise RuntimeError("depth died")
+        return Image.new("L", pic.size, 128)
+    depth.calls = calls
+    return depth
+
+
+def test_photo_items_get_cached_depth_maps(tmp_path, fakes):
+    dep = fake_depth()
+    deps = sil_deps(tmp_path, cutter=mask_cutter(0.3), depth=dep)
+    render = fakes()
+    s = run(deps, tmp_path)
+    assert s.status == "succeeded"
+    it, args = render.a_calls[0], render.a_args[0]
+    assert it.format == "silhouette"
+    assert set(args["depths"]) == {q["video_id"] for q in it.questions}
+    cache = deps.repo / "docs" / "private" / "promo" / ".cache"
+    for q in it.questions:
+        assert (cache / f"{q['question_id']}.depth.png").exists()
+    from alias_pipeline.promo.pick import PHOTO_FORMATS
+    for it2, args2 in zip(render.a_calls, render.a_args):
+        assert (args2["depths"] is None) == (it2.format not in PHOTO_FORMATS)   # 글자 형식은 깊이를 쓰지 않는다
+    assert deps.depth_loads == 1
+    assert len(dep.calls) == sum(len(it2.questions) for it2 in render.a_calls if it2.format in PHOTO_FORMATS)
+
+    dep2 = fake_depth()
+    deps2 = sil_deps(tmp_path / "x", cutter=mask_cutter(0.3), depth=dep2)
+    import shutil
+    shutil.copytree(deps.repo / "docs", deps2.repo / "docs", dirs_exist_ok=True)
+    render = fakes()
+    run(deps2, tmp_path / "x")
+    assert len(render.a_args[0]["depths"]) == 3 and dep2.calls == [] and deps2.depth_loads == 0
+
+
+def test_depth_failure_means_no_zoom_but_video_is_made(tmp_path, fakes):
+    deps = sil_deps(tmp_path, cutter=mask_cutter(0.3), depth=fake_depth(boom=True))
+    render = fakes()
+    s = run(deps, tmp_path)
+    assert s.status == "succeeded" and render.a_calls[0].format == "silhouette"
+    assert not render.a_args[0]["depths"]
+    cache = deps.repo / "docs" / "private" / "promo" / ".cache"
+    assert not list(cache.glob("*.depth.png"))
+    assert not any("깊이" in n for n in s.notes + s.short)
+
+
+def test_no_depth_model_is_fine(tmp_path, fakes):
+    deps = sil_deps(tmp_path, cutter=mask_cutter(0.3), depth=None)
+    render = fakes()
+    s = run(deps, tmp_path)
+    assert s.status == "succeeded" and not render.a_args[0]["depths"]
+
+
+def test_fallback_mosaic_still_gets_depth(tmp_path, fakes):
+    deps = sil_deps(tmp_path, cutter=None, depth=fake_depth())
+    render = fakes()
+    s = run(deps, tmp_path)
+    assert render.a_calls[0].format == "mosaic" and len(render.a_args[0]["depths"]) == 3
+    assert s.notes.count(FALL) == 1
+
+
+def test_local_deps_depth_never_raises(tmp_path, monkeypatch):
+    from alias_pipeline.promo import deps as deps_mod
+    from alias_pipeline.promo.deps import PROMO_KEYS, LocalPromoDeps
+    assert "PROMO_MODEL_DIR" in PROMO_KEYS
+    d = LocalPromoDeps.__new__(LocalPromoDeps)
+    d.repo = tmp_path
+    monkeypatch.setattr(deps_mod, "load_depth", lambda *a: (_ for _ in ()).throw(RuntimeError("x")))
+    assert d.depth() is None
+    seen = []
+    monkeypatch.setenv("PROMO_MODEL_DIR", str(tmp_path / "m"))
+    monkeypatch.setattr(deps_mod, "load_depth", lambda md=None: seen.append(md) or "depth-fn")
+    monkeypatch.setattr(deps_mod, "load_cutter", lambda md=None: seen.append(md) or "cut-fn")
+    assert d.depth() == "depth-fn" and d.cutter() == "cut-fn"
+    assert seen == [str(tmp_path / "m")] * 2

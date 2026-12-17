@@ -312,3 +312,120 @@ def test_fade_style_mosaic_stays_blurry_until_the_answer(images):
         return float(np.abs(np.diff(a, axis=1)).mean())
 
     assert detail("fade") < detail("shake") * 0.6
+
+
+# --- 3D 줌(깊이 시차) 공개 ----------------------------------------------------------
+
+def depth_map(size=(800, 600)) -> Image.Image:
+    """가운데 원이 가깝다(255), 바깥이 멀다."""
+    d = Image.new("L", size, 40)
+    ImageDraw.Draw(d).ellipse((250, 150, 550, 450), fill=255)
+    return d
+
+
+DEPTHS = {f"https://x/{i}.jpg": depth_map() for i in range(3)}
+
+
+def test_reveal_styles_without_depth_are_unchanged():
+    qs = item("mosaic").questions
+    assert render.reveal_styles(qs, [False] * 3) == render.reveal_styles(qs)
+    assert "zoom3d" not in render.reveal_styles(qs, [False] * 3)
+
+
+def test_reveal_styles_mix_all_three_with_depth():
+    qs = item("mosaic").questions
+    styles = render.reveal_styles(qs, [True] * 3)
+    assert sorted(styles) == ["fade", "shake", "zoom3d"]
+    assert render.reveal_styles(qs, [True] * 3) == styles
+
+
+@pytest.mark.parametrize("has", [[True, False, False], [False, True, False], [False, False, True],
+                                 [True, True, False]])
+def test_zoom3d_only_where_depth_exists_and_styles_still_mix(has):
+    for n in range(12):   # 여러 첫 문제 id(시작 방식이 달라짐)
+        qs = [q(i, question_id=f"x{n}-{i}") for i in range(3)]
+        styles = render.reveal_styles(qs, has)
+        assert {"shake", "fade"} <= set(styles), styles
+        for st, h in zip(styles, has):
+            assert st != "zoom3d" or h
+        assert "zoom3d" in styles   # 깊이가 하나라도 있으면 3D 줌이 한 번은 나온다
+
+
+def test_zoom3d_question_does_not_shake(images):
+    qq = item("silhouette").questions[0]
+    m = MASKS[qq["video_id"]]
+    a = a_question_frame("silhouette", qq, 0, 3, FONTS, images, THEME, 3.5, None, m, style="zoom3d")
+    b = a_question_frame("silhouette", qq, 0, 3, FONTS, images, THEME, 3.9, None, m, style="zoom3d")
+    assert np.array_equal(np.asarray(a.crop(PHOTO_BOX)), np.asarray(b.crop(PHOTO_BOX)))
+
+
+def test_zoom3d_mosaic_keeps_coarse_floor(images):
+    qq = item("mosaic").questions[0]
+    a = render._question_content("mosaic", qq, FONTS, images, THEME, 3.9, None, "zoom3d")
+    b = render._question_content("mosaic", qq, FONTS, images, THEME, 3.9, None, "fade")
+    assert np.array_equal(np.asarray(a), np.asarray(b))
+
+
+def test_zoom3d_answer_dissolves_then_moves(images):
+    qq = item("mosaic").questions[0]
+    dep = DEPTHS[qq["video_id"]]
+
+    def box(t):
+        f = a_answer_frame("mosaic", qq, FONTS, images, THEME, t, style="zoom3d", depth=dep)
+        return np.asarray(f.crop(PHOTO_BOX)).astype(int)
+    d = [float(np.abs(np.diff(box(t).mean(axis=2), axis=1)).mean()) for t in (0.0, 0.15, 0.4)]
+    assert d[0] < d[1] and d[0] * 2 < d[2]   # 0.3초 안에 모자이크가 사진으로 풀린다
+    f04, f10, f19 = box(0.4), box(1.0), box(1.9)
+    assert np.abs(f04 - f10).mean() > 1 and np.abs(f10 - f19).mean() > 1   # 계속 움직인다
+    # 끝 무렵 사진은 확대되어 있다: 원본 사진의 같은 자리와 다르다
+    photo = np.asarray(render._photo(images, qq)).astype(int)
+    inner = (slice(60, -60), slice(60, -60))
+    assert np.abs(f19[inner] - photo[inner]).mean() > 10
+
+
+def test_zoom3d_without_depth_falls_back_to_fade(images):
+    qq = item("mosaic").questions[0]
+    a = a_answer_frame("mosaic", qq, FONTS, images, THEME, 1.2, style="zoom3d", depth=None)
+    b = a_answer_frame("mosaic", qq, FONTS, images, THEME, 1.2, style="fade")
+    assert np.array_equal(np.asarray(a), np.asarray(b))
+
+
+def _short_render(monkeypatch):
+    """프레임 함수 호출만 보면 되므로 짧게 만들고 인코딩은 건너뛴다(테스트 시간 절약)."""
+    monkeypatch.setattr(render, "A_QUESTION_SHOW", 1)
+    monkeypatch.setattr(render, "A_ANSWER_SEC", 1)
+    monkeypatch.setattr(render, "END_SEC", 0)
+    monkeypatch.setattr(render, "_encode", lambda frames, out: [None for _ in frames])
+
+
+def test_render_a_passes_depths_to_answer_frames(tmp_path, images, monkeypatch):
+    seen = []
+    real = render.a_answer_frame
+
+    def spy(fmt, qq, fonts, imgs, theme, t, mask=None, style="shake", depth=None):
+        seen.append((qq["video_id"], style, depth is not None))
+        return real(fmt, qq, fonts, imgs, theme, t, mask, style, depth)
+    monkeypatch.setattr(render, "a_answer_frame", spy)
+    _short_render(monkeypatch)
+    it = item("mosaic")
+    only = {it.questions[1]["video_id"]: DEPTHS[it.questions[1]["video_id"]]}
+    render_a(it, tmp_path / "z.mp4", FONTS, images, THEME, hook("mosaic"), None, only)
+    styles = {vid: st for vid, st, _ in seen}
+    assert styles[it.questions[1]["video_id"]] == "zoom3d"
+    assert all(has for vid, st, has in seen if st == "zoom3d")
+    assert {st for _, st, _ in seen} == {"shake", "fade", "zoom3d"}
+
+
+def test_text_formats_never_zoom(tmp_path, images, monkeypatch):
+    seen = []
+    real = render.a_answer_frame
+
+    def spy(fmt, qq, fonts, imgs, theme, t, mask=None, style="shake", depth=None):
+        seen.append(style)
+        return real(fmt, qq, fonts, imgs, theme, t, mask, style, depth)
+    monkeypatch.setattr(render, "a_answer_frame", spy)
+    _short_render(monkeypatch)
+    it = item("chosung")
+    render_a(it, tmp_path / "c.mp4", FONTS, images, THEME, hook(), None,
+             {qq["video_id"]: depth_map() for qq in it.questions})
+    assert "zoom3d" not in seen
