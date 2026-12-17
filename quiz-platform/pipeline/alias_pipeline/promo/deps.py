@@ -10,7 +10,7 @@ from ..auto.deps import read_dev_vars
 from ..generate.deps import LocalGenDeps
 
 PROMO_CLI = "scripts/promo_pool.mjs"
-PROMO_KEYS = ("PROMO_FONT", "PROMO_EMOJI_FONT", "PROMO_SYNC_DIR", "PROMO_BGM_DIR")
+PROMO_KEYS = ("PROMO_FONT", "PROMO_EMOJI_FONT", "PROMO_SYNC_DIR", "PROMO_BGM_DIR", "PROMO_AUTO_UPLOAD")
 
 
 class LocalPromoDeps(LocalGenDeps):
@@ -20,3 +20,8 @@ class LocalPromoDeps(LocalGenDeps):
     def promo_env(self) -> dict[str, str]:
         dev = read_dev_vars(self.repo / ".dev.vars")
         return {k: v for k in PROMO_KEYS if (v := os.environ.get(k) or dev.get(k))}
+
+    def youtube(self) -> Any:
+        """자동 업로드용 YouTube 서비스. 브라우저 로그인을 띄우지 않는다(없으면 LoginNeeded)."""
+        from .upload import load_service
+        return load_service(self.repo / "docs" / "private" / "youtube", interactive=False)

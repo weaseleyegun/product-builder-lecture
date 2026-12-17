@@ -75,7 +75,7 @@ K-POP부터 추억의 가요, 애니 OST까지 매일 한 곡씩!
 
 1. **유튜브 채널 2개 만들기.** 같은 Google 계정에서 "채널 추가"로 브랜드 채널을 만든다. 이름·설명·링크는 위 "채널 정보" 를 그대로 붙여 넣는다.
 2. **채널 정보에 사이트 링크 넣기.** A 는 `?ref=yt_a`, B 는 `?ref=yt_b` 가 붙은 링크(위 표)를 쓴다.
-3. **A 영상 업로드 프로그램 준비 (끝남).** Google Cloud 프로젝트·YouTube Data API v3·OAuth 클라이언트를 만들어 두었다. 심사 없이도 공개 업로드가 된다. A1·A2 는 `python -m alias_pipeline.promo.upload --day YYYYMMDD --item A1` 로 퀴즈랭크 Quiz-Rank 채널에 바로 공개로 올린다(직접 올려도 된다). 자세한 것은 `docs/p6-youtube-api-audit.md`.
+3. **A 영상 업로드 프로그램 준비 (끝남).** Google Cloud 프로젝트·YouTube Data API v3·OAuth 클라이언트를 만들어 두었다. 심사 없이도 공개 업로드가 된다. `.dev.vars` 에 `PROMO_AUTO_UPLOAD=1` 을 넣으면 매일 04:00 묶음을 만든 뒤 A1·A2 를 퀴즈랭크 Quiz-Rank 에 자동으로 올린다(A1 12:00, A2 19:00 예약 공개). 수동으로는 `python -m alias_pipeline.promo.upload --day YYYYMMDD --item A1`(바로 공개). OAuth 앱은 "프로덕션" 으로 게시되어 있어야 로그인이 7일마다 끊기지 않는다(게시 후 `--login` 으로 한 번 다시 로그인). 자세한 것은 `docs/p6-youtube-api-audit.md`.
 4. **Cloudflare Web Analytics 켜기.** Cloudflare 대시보드 → Workers & Pages → 이 사이트의 Pages 프로젝트 → 설정(Settings)에서 Web Analytics 를 켠다. 쿠키를 쓰지 않는 무료 분석이다. 사이트 코드는 바꾸지 않는다. 방문(페이지뷰)과 유입 경로는 여기서 본다.
 5. **(선택) 휴대폰으로 받기.** Google 드라이브 PC 앱을 설치하고 동기화 폴더를 정한 뒤 `.dev.vars` 에 `PROMO_SYNC_DIR` 로 적는다(아래 "설정"). 없으면 묶음은 PC 에만 있다.
 6. **A 영상 배경음악 넣어 두기.** YouTube 스튜디오 → 오디오 보관함에서 "저작자 표시 필요 없음" 필터를 켜고 밝고 빠른 곡을 5~10개 받아 `docs/private/promo/bgm/` 에 넣는다(mp3·m4a·wav·ogg·flac). 매일 A1·A2 에 서로 다른 곡이 날짜 순서로 돌아가며 22초 길이로 들어간다(곡이 짧으면 반복, 소리는 원래의 절반, 끝 1.5초는 줄어들며 끝남). 곡 파일은 git 에 올리지 않는다. 폴더가 비어 있으면 A 영상은 무음으로 만들어지고 알림에 `배경음악 없음` 이 붙는다. 다른 곳의 곡은 수익 창출 채널에 써도 되는지 라이선스를 직접 확인한 것만 넣는다.
@@ -91,7 +91,7 @@ K-POP부터 추억의 가요, 애니 OST까지 매일 한 곡씩!
 ## 매일 (10~15분)
 
 1. 디스코드 알림 확인 → `docs/private/promo/YYYYMMDD/`(또는 드라이브 폴더)를 연다. `pack.md` 의 "오늘 할 일" 체크리스트를 따른다. 알림에 `부족:` 줄이 있으면 그 영상·카드는 오늘 없다.
-2. **A 채널**: 유튜브 스튜디오 → 업로드 → A1, A2 → `pack.md` 의 제목·설명·해시태그를 붙여 넣기 → 공개 → 고정 댓글 달기.
+2. **퀴즈랭크 Quiz-Rank**: 자동 업로드가 켜져 있으면 알림의 `A1 유튜브 업로드: …` 줄에 영상 주소와 공개 예약 시각, `고정 댓글:` 줄에 댓글 문구가 있다. 스튜디오에서 영상을 한 번 보고(마음에 안 들면 공개 전에 지우거나 비공개로), 공개된 뒤 고정 댓글을 달고 고정한다. 자동 업로드가 꺼져 있거나 실패했으면: 유튜브 스튜디오 → 업로드 → A1, A2 → `pack.md` 의 제목·설명·해시태그를 붙여 넣기 → 공개 → 고정 댓글 달기.
 3. **B 채널**: 휴대폰 유튜브 앱 → 만들기 → B1 → 사운드 추가에서 `pack.md` 의 곡 검색 → 안내된 시작 지점 맞추기 → 제목 붙여 넣기 → 업로드. 곡이 없으면 `B1b` 로.
 4. **커뮤니티**: `pack.md` 의 글 복사 → `community.png` 첨부 → 게시. 하루 1곳.
 
@@ -109,6 +109,7 @@ K-POP부터 추억의 가요, 애니 OST까지 매일 한 곡씩!
 |---|---|---|
 | `PROMO_SYNC_DIR` | 묶음 폴더를 `<이 폴더>/YYYYMMDD/` 로 복사(Google 드라이브 동기화 폴더 등). 폴더가 없거나 복사가 실패하면 건너뛰고 기록에 남긴다(실행은 성공) | 없음(복사 안 함) |
 | `PROMO_BGM_DIR` | A 영상 배경음악 곡 폴더 | `docs/private/promo/bgm` |
+| `PROMO_AUTO_UPLOAD` | `1` 이면 묶음 뒤 A1·A2 를 퀴즈랭크 Quiz-Rank 에 자동 업로드(A1 12:00, A2 19:00 예약 공개, 이미 지났으면 바로 공개). 올린 것은 그날 폴더 `uploads.json` 에 적어 `--force` 로 다시 만들어도 또 올리지 않는다 | 없음(자동 업로드 안 함) |
 | `PROMO_FONT` | 영상·카드 글꼴(굵은 한글) | `C:/Windows/Fonts/malgunbd.ttf` |
 | `PROMO_EMOJI_FONT` | 이모지 글꼴 | `C:/Windows/Fonts/seguiemj.ttf` |
 
@@ -151,6 +152,8 @@ python -m alias_pipeline.promo run --force    # 오늘 다시 만들기
 | 알림이 `⚠️ 홍보 묶음 실패: promoter_not_configured` | 서비스가 홍보 실행기 없이 떴다(503). 서비스를 재시작한다(0장 4단계) |
 | 알림 `배경음악 없음` | 곡 폴더가 비어 있다. A 영상은 무음으로 정상 생성. 곡을 넣으면 다음 날부터 들어간다 |
 | 알림 `A1 배경음악 넣기 실패(무음으로 둠)` | 곡 파일이 깨졌거나 읽을 수 없는 형식이다. 그 영상만 무음. 해당 곡을 지우거나 다른 형식으로 받는다 |
+| 알림 `유튜브 로그인 필요` | 저장된 로그인이 없거나 권한을 철회했다. `pipeline` 폴더에서 `.venv\Scripts\python.exe -m alias_pipeline.promo.upload --login` 으로 김더 계정을 골라 다시 로그인하고, 오늘 영상은 `--day YYYYMMDD --item A1`(A2) 로 직접 올린다 |
+| 알림 `A1 유튜브 업로드 실패: …` | 그 영상만 못 올렸다(할당량·네트워크 등). 묶음은 정상. 직접 올리거나 위 명령으로 다시 올린다. 실패한 영상은 `uploads.json` 에 적히지 않는다 |
 | 알림 `동기화 건너뜀` | `PROMO_SYNC_DIR` 가 없거나 폴더가 없다. 묶음은 정상, 복사만 안 됨 |
 | 알림이 아예 안 옴 | 서비스·n8n 이 떠 있는지, n8n 이 재import 되었는지 확인(`docs/alias-pipeline-ops-guide.md` 4장) |
 

@@ -135,3 +135,101 @@ def test_upload_video_rejects_unknown_privacy(tmp_path):
     f.write_bytes(b"00")
     with pytest.raises(ValueError):
         upload_video(FakeService(), f, title="t", description="d", privacy="everyone")
+
+
+# --- 예약 공개와 자동 업로드 ----------------------------------------------------------
+from datetime import datetime, timedelta, timezone
+
+from alias_pipeline.promo.upload import LoginNeeded, auto_upload, load_service, publish_time
+
+KST = timezone(timedelta(hours=9))
+
+
+def test_upload_with_publish_at_is_private_until_scheduled_time(tmp_path):
+    f = tmp_path / "A1.mp4"
+    f.write_bytes(b"00")
+    svc = FakeService()
+    when = datetime(2026, 12, 18, 12, 0, tzinfo=KST)
+    upload_video(svc, f, title="t", description="d", publish_at=when)
+    status = svc.v.kw["body"]["status"]
+    assert status["privacyStatus"] == "private"
+    assert status["publishAt"] == "2026-12-18T03:00:00Z"
+
+
+def test_publish_time_is_today_slot_or_none_when_passed():
+    now = datetime(2026, 12, 18, 4, 0, tzinfo=KST)
+    assert publish_time(now, 12) == datetime(2026, 12, 18, 12, 0, tzinfo=KST)
+    assert publish_time(datetime(2026, 12, 18, 11, 55, tzinfo=KST), 12) is None   # 10분 안이면 바로 공개
+    assert publish_time(datetime(2026, 12, 18, 20, 0, tzinfo=KST), 19) is None
+
+
+def test_load_service_without_token_raises_login_needed_when_not_interactive(tmp_path):
+    (tmp_path / "client_secret.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(LoginNeeded):
+        load_service(tmp_path, interactive=False)
+
+
+def _day(tmp_path):
+    d = tmp_path / "20261217"
+    d.mkdir()
+    (d / "pack.md").write_text(PACK, encoding="utf-8")
+    (d / "A1.mp4").write_bytes(b"00")
+    (d / "A2.mp4").write_bytes(b"00")
+    return d
+
+
+def test_auto_upload_schedules_each_item_and_records_it(tmp_path):
+    d = _day(tmp_path)
+    calls = []
+
+    def up(svc, path, **kw):
+        calls.append((path.name, kw))
+        return f"vid-{path.stem}"
+
+    now = datetime(2026, 12, 17, 4, 0, tzinfo=KST)
+    res = auto_upload(d, ["A1", "A2"], now, lambda: "svc", uploader=up)
+    assert [r["name"] for r in res] == ["A1", "A2"] and all(r["ok"] for r in res)
+    assert calls[0][1]["publish_at"] == datetime(2026, 12, 17, 12, 0, tzinfo=KST)
+    assert calls[1][1]["publish_at"] == datetime(2026, 12, 17, 19, 0, tzinfo=KST)
+    assert calls[0][1]["title"] == "이모지 노래 퀴즈 3문제 🎤"
+    assert res[0]["url"] == "https://youtu.be/vid-A1"
+    assert res[0]["comment"].endswith("ref=yt_a")
+    # 다시 돌려도 같은 날 같은 영상은 또 올리지 않는다
+    again = auto_upload(d, ["A1", "A2"], now, lambda: "svc", uploader=up)
+    assert len(calls) == 2 and all(r.get("skipped") for r in again)
+
+
+def test_auto_upload_after_slot_publishes_now(tmp_path):
+    d = _day(tmp_path)
+    seen = {}
+    auto_upload(d, ["A1"], datetime(2026, 12, 17, 15, 0, tzinfo=KST), lambda: "svc",
+                uploader=lambda svc, path, **kw: seen.update(kw) or "v")
+    assert seen["publish_at"] is None and seen["privacy"] == "public"
+
+
+def test_auto_upload_login_needed_stops_without_uploading(tmp_path):
+    d = _day(tmp_path)
+
+    def factory():
+        raise LoginNeeded("token missing")
+
+    res = auto_upload(d, ["A1", "A2"], datetime(2026, 12, 17, 4, 0, tzinfo=KST), factory,
+                      uploader=lambda *a, **k: pytest.fail("should not upload"))
+    assert [r["login_needed"] for r in res] == [True, True]
+
+
+def test_auto_upload_one_failure_does_not_stop_the_other(tmp_path):
+    d = _day(tmp_path)
+
+    def up(svc, path, **kw):
+        if path.name == "A1.mp4":
+            raise RuntimeError("quota")
+        return "v2"
+
+    res = auto_upload(d, ["A1", "A2"], datetime(2026, 12, 17, 4, 0, tzinfo=KST), lambda: "svc", uploader=up)
+    assert res[0]["ok"] is False and "quota" in res[0]["error"]
+    assert res[1]["ok"] is True
+    # 실패한 A1 은 기록되지 않아 다음에 다시 시도된다
+    again = auto_upload(d, ["A1"], datetime(2026, 12, 17, 4, 0, tzinfo=KST), lambda: "svc",
+                        uploader=lambda *a, **k: "v1")
+    assert again[0]["ok"] is True

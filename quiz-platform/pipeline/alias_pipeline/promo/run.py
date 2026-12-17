@@ -20,6 +20,7 @@ from .pack import sync_pack, write_pack
 from .pick import REUSE_DAYS, AItem, CmItem, PackPlan, load_deny, load_emoji_table, pick_pack
 from .render import A_Q_SEC, END_SEC, load_fonts, render_a, render_b, render_card
 from .state import PromoState, load_state, save_state
+from .upload import auto_upload
 
 PHOTO_RETRIES = 5   # 사진을 못 받은 문제를 빼고 다시 고르는 횟수
 OUTPUTS = ("A1.mp4", "A2.mp4", "B1.mp4", "B1b.mp4", "community.png", "pack.md")
@@ -32,7 +33,8 @@ class PromoDeps(Protocol):
     def node(self, cmd: str, payload: Any, out_dir: Path) -> Any: ...   # scripts/promo_pool.mjs
     def http(self) -> Any: ...
     def scrub(self, text: str) -> str: ...
-    def promo_env(self) -> dict[str, str]: ...   # PROMO_FONT, PROMO_EMOJI_FONT, PROMO_SYNC_DIR (환경변수 → .dev.vars)
+    def promo_env(self) -> dict[str, str]: ...   # PROMO_FONT, PROMO_EMOJI_FONT, PROMO_SYNC_DIR, PROMO_AUTO_UPLOAD (환경변수 → .dev.vars)
+    # 선택: youtube() — 자동 업로드용 YouTube 서비스(브라우저 로그인 없이). 없으면 자동 업로드를 하지 않는다.
 
 
 class PromoSummary(BaseModel):
@@ -48,6 +50,7 @@ class PromoSummary(BaseModel):
     short: list[str] = Field(default_factory=list)    # 부족 사유
     synced_to: str | None = None
     notes: list[str] = Field(default_factory=list)    # 실행은 성공했지만 알릴 것(refstats 실패, 동기화 건너뜀)
+    uploads: list[dict] = Field(default_factory=list) # 퀴즈랭크 Quiz-Rank 자동 업로드 결과(PROMO_AUTO_UPLOAD=1 일 때)
     error: str | None = None
 
 
@@ -103,6 +106,33 @@ def _photo_questions(plan: PackPlan) -> list[dict]:
     if plan.cm:
         qs += [q for q in plan.cm.questions if q.get("kind") == "photo"]
     return qs
+
+
+def _upload_a(s: PromoSummary, day_dir: Path, names: list[str], now: datetime,
+              factory: Callable[[], Any], scrub: Callable[[str], str]) -> None:
+    """A 영상을 퀴즈랭크 Quiz-Rank 에 예약 공개로 올리고, 링크·고정 댓글·실패를 알림(notes)에 적는다.
+    업로드가 실패해도 묶음 실행은 성공으로 둔다(파일은 그대로 있어 직접 올릴 수 있다)."""
+    try:
+        res = auto_upload(day_dir, names, now, factory, scrub=scrub)
+    except Exception as e:  # noqa: BLE001
+        s.notes.append(scrub(f"유튜브 업로드 실패: {type(e).__name__}: {e}")[:300])
+        return
+    s.uploads = res
+    if any(r.get("login_needed") for r in res):
+        s.notes.append("유튜브 로그인 필요: 업로드하지 못했어요. pipeline 폴더에서 "
+                       "`.venv\\Scripts\\python.exe -m alias_pipeline.promo.upload --login` 실행 후 "
+                       "`--day YYYYMMDD --item A1` 으로 올려 주세요")
+    for r in res:
+        n = r["name"]
+        if r.get("ok"):
+            when = r.get("publish_at")
+            how = f"{when[11:16]} 공개 예약" if when else "바로 공개"
+            tag = " (이미 올림)" if r.get("skipped") else ""
+            s.notes.append(f"{n} 유튜브 업로드{tag}: {r.get('url')} ({how})")
+            if not r.get("skipped") and r.get("comment"):
+                s.notes.append(f"{n} 고정 댓글: {r['comment']}"[:300])
+        elif not r.get("login_needed"):
+            s.notes.append(scrub(f"{n} 유튜브 업로드 실패: {r.get('error')}")[:300])
 
 
 def run_promo(deps: PromoDeps, *, runs_dir: Path, run_id: str, force: bool = False,
@@ -263,6 +293,13 @@ def run_promo(deps: PromoDeps, *, runs_dir: Path, run_id: str, force: bool = Fal
         s.synced_to, why = sync_pack(day_dir, Path(root) if root else None)
         if why:
             s.notes.append(scrub(f"동기화 건너뜀: {why}")[:300])
+
+        a_names = [k for k in ("A1", "A2") if k in files]
+        factory = getattr(deps, "youtube", None)
+        if a_names and factory and str(env.get("PROMO_AUTO_UPLOAD", "")).lower() in ("1", "true", "on", "yes"):
+            s.step = "upload"
+            progress("upload")
+            _upload_a(s, day_dir, a_names, deps.now().astimezone(), factory, scrub)
     except _Stop as e:
         s.status, s.reason = e.status, e.reason
     except StepFailed as e:

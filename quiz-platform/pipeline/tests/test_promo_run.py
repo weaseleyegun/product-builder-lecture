@@ -96,6 +96,9 @@ class FakeDeps:
     def promo_env(self) -> dict:
         return dict(self.env)
 
+    def youtube(self):
+        return "svc"
+
 
 class FakeRender:
     """영상·카드 대신 작은 파일을 쓴다. fail_a: 실패할 render_a 호출 순번(0부터) — 파일을 반쯤 쓰고 예외."""
@@ -463,3 +466,68 @@ def test_promo_bgm_dir_setting_overrides_default_folder(tmp_path, fakes, monkeyp
     s = run(FakeDeps(tmp_path, big_pool(), env={"PROMO_BGM_DIR": str(other)}), tmp_path)
     assert s.status == "succeeded"
     assert [c[1] for c in calls] == ["only.mp3", "only.mp3"]
+
+
+# --- 퀴즈랭크 Quiz-Rank 자동 업로드 ---------------------------------------------------
+
+def _fake_auto(monkeypatch, results=None, boom=None):
+    calls = []
+
+    def fake(day, names, now, factory, **kw):
+        calls.append((Path(day).name, list(names), now))
+        if boom:
+            raise boom
+        return results if results is not None else [
+            {"name": n, "ok": True, "url": f"https://youtu.be/v{n}", "publish_at": f"2026-12-17T{12 if n == 'A1' else 19}:00:00+09:00",
+             "comment": f"댓글 {n}"} for n in names]
+    monkeypatch.setattr(promo_run, "auto_upload", fake)
+    return calls
+
+
+def test_auto_upload_is_off_unless_enabled(tmp_path, fakes, monkeypatch):
+    fakes()
+    calls = _fake_auto(monkeypatch)
+    s = run(FakeDeps(tmp_path, big_pool()), tmp_path)
+    assert s.status == "succeeded" and calls == [] and s.uploads == []
+
+
+def test_auto_upload_sends_a_videos_and_reports_links_and_comments(tmp_path, fakes, monkeypatch):
+    fakes()
+    calls = _fake_auto(monkeypatch)
+    s = run(FakeDeps(tmp_path, big_pool(), env={"PROMO_AUTO_UPLOAD": "1"}), tmp_path)
+    assert s.status == "succeeded"
+    assert calls[0][0] == "20261217" and calls[0][1] == ["A1", "A2"]
+    assert calls[0][2].tzinfo is not None
+    assert [u["name"] for u in s.uploads] == ["A1", "A2"]
+    text = "\n".join(s.notes)
+    assert "https://youtu.be/vA1" in text and "12:00 공개 예약" in text
+    assert "고정 댓글" in text and "댓글 A2" in text
+
+
+def test_auto_upload_login_needed_is_noted(tmp_path, fakes, monkeypatch):
+    fakes()
+    _fake_auto(monkeypatch, results=[{"name": "A1", "ok": False, "login_needed": True, "error": "x"},
+                                     {"name": "A2", "ok": False, "login_needed": True, "error": "x"}])
+    s = run(FakeDeps(tmp_path, big_pool(), env={"PROMO_AUTO_UPLOAD": "1"}), tmp_path)
+    assert s.status == "succeeded"
+    assert sum("로그인" in n for n in s.notes) == 1
+    assert any("--login" in n for n in s.notes)
+
+
+def test_auto_upload_crash_does_not_fail_the_run(tmp_path, fakes, monkeypatch):
+    fakes()
+    _fake_auto(monkeypatch, boom=RuntimeError(f"bad {SECRET}"))
+    s = run(FakeDeps(tmp_path, big_pool(), env={"PROMO_AUTO_UPLOAD": "1"}), tmp_path)
+    assert s.status == "succeeded"
+    assert any("업로드 실패" in n for n in s.notes)
+    assert SECRET not in "\n".join(s.notes)
+
+
+def test_local_promo_deps_youtube_never_opens_a_browser(tmp_path):
+    from alias_pipeline.promo.deps import PROMO_KEYS, LocalPromoDeps
+    from alias_pipeline.promo.upload import LoginNeeded
+    assert "PROMO_AUTO_UPLOAD" in PROMO_KEYS
+    d = LocalPromoDeps.__new__(LocalPromoDeps)
+    d.repo = tmp_path
+    with pytest.raises(LoginNeeded):
+        d.youtube()
