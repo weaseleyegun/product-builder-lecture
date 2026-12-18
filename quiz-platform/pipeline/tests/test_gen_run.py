@@ -91,7 +91,7 @@ class FakeDeps:
     def http(self):
         return FakeHttp()
 
-    def targets_path(self):
+    def targets_file(self):
         p = self.tmp / "targets.json"
         p.write_text(json.dumps(self.targets), encoding="utf-8")
         return p
@@ -634,3 +634,13 @@ def test_local_gen_deps_accepts_log_like_service_main(tmp_path):
     deps = LocalGenDeps(tmp_path, secrets=[], log=logs.append)
     deps.log("hi")
     assert logs == ["hi"]
+
+
+def test_local_gen_deps_targets_path_is_callable(tmp_path):
+    """부모(LocalDeps)의 targets_path 속성(None)이 메서드를 가려 매일 'NoneType is not callable' 로 실패했었다."""
+    from alias_pipeline.generate.deps import LocalGenDeps
+
+    p = tmp_path / "docs" / "private" / "alias_targets.json"
+    p.parent.mkdir(parents=True)
+    p.write_text("{}", encoding="utf-8")
+    assert LocalGenDeps(tmp_path).targets_file() == p

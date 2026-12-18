@@ -13,6 +13,8 @@ Outcome = Literal["pending", "as_is", "edited", "rejected"]
 
 STREAK_NEEDED = 20
 DEFAULT_CONFIG = {"auto_publish": {"song_quiz": False}}
+# 설정 파일에 키가 없을 때 바로 공개(ON)로 보는 종류. 연예인 사진 퀴즈는 운영자 결정(2026-12-18)으로 기계 검사만 통과하면 공개한다.
+DEFAULT_ON = frozenset({"celeb_photo_quiz"})
 
 
 class GenEntry(BaseModel):
@@ -27,6 +29,10 @@ class GenEntry(BaseModel):
     song_keys: list[str] = Field(default_factory=list)
     outcome: Outcome = "pending"
     outcome_at: str | None = None
+    # 연예인 사진 퀴즈만 쓴다: 주제 키, 쓴 인물(위키데이터 QID), 설명(다음 설명이 너무 비슷하지 않게)
+    topic_key: str | None = None
+    qids: list[str] = Field(default_factory=list)
+    description: str | None = None
 
 
 class GenState(BaseModel):
@@ -114,6 +120,17 @@ def load_config(path: Path) -> dict:
     if not path.exists():
         return json.loads(json.dumps(DEFAULT_CONFIG))
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def publish_on(cfg: dict, kind: str) -> bool:
+    """자동 공개 스위치. 값이 없으면 DEFAULT_ON 에 든 종류만 켜진 것으로 본다."""
+    v = (cfg.get("auto_publish") or {}).get(kind)
+    return v is True if v is not None else kind in DEFAULT_ON
+
+
+def kind_enabled(cfg: dict, kind: str) -> bool:
+    """생성 자체를 멈추는 스위치(generate_config.json 의 "enabled": {kind: false}). 값이 없으면 켜짐."""
+    return (cfg.get("enabled") or {}).get(kind) is not False
 
 
 def disable(path: Path, kind: str, reason: str) -> None:

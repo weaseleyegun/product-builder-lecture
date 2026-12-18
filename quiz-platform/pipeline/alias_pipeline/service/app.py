@@ -29,7 +29,7 @@ DONE_FOR_SKIP = {"succeeded", "needs_review"}   # 검토 필요도 '오늘 할 �
 Runner = Callable[[str, int, Callable[[str], None]], RunSummary]
 Generator = Callable[[str, str, bool, Callable[[str], None]], GenSummary]   # (run_id, kind, force, progress)
 Promoter = Callable[[str, bool, Callable[[str], None]], PromoSummary]   # (run_id, force, progress)
-GEN_KINDS = {"song_quiz"}
+GEN_KINDS = {"song_quiz", "celeb_photo_quiz"}   # song_quiz 는 매일 실행(노래 다음 연예인 사진), celeb_photo_quiz 는 연예인 사진만
 
 
 class GenerateRequest(BaseModel):

@@ -22,7 +22,7 @@ def song(qid, quiz, answer, play=1, title="노래 퀴즈"):
 
 
 def year(qid, quiz, title="Gee", y="2009", opts=("2007", "2009", "2010", "2012")):
-    return {"question_id": qid, "quiz_id": quiz, "quiz_slug": None, "quiz_title": "발매 연도", "reveal_mode": None,
+    return {"question_id": qid, "quiz_id": quiz, "quiz_slug": None, "quiz_title": "K-POP 발매 연도 맞추기", "reveal_mode": None,
             "play_count": 1, "answer": y, "question_text": "이 곡이 발매된 해는?",
             "explanation": f"소녀시대 - {title}은(는) {y}년에 발매되었습니다.", "video_id": "abcdefghijk",
             "options": [{"text": o, "isCorrect": o == y} for o in opts], "kind": "year"}
@@ -45,7 +45,12 @@ HANGUL = ["벚꽃 엔딩", "좋은 날", "밤편지", "사건의 지평선", "�
           "가시", "거짓말", "눈의 꽃", "사랑했지만"]
 
 
+CELEB_TITLE = "남자 아이돌 얼굴 블러 퀴즈"
+CELEB_DAY = datetime(2026, 12, 18, 6, 0, 0)   # A1 = 연예인 사진, 그날 첫 형식 = 실루엣
+
+
 def big_pool(photos=6):
+    """NOW(12-17): A1 = K-POP 노래(연도, 퀴즈 qy), A2 = 동물·애니·연예인 사진이 없어 음식 사진으로 대신."""
     pool = [song(f"h{i}", f"qh{i}", f"가수{i} - {t}", play=10 + i) for i, t in enumerate(HANGUL)]
     pool += [year(f"y{i}", "qy", title=f"곡{i}") for i in range(4)]
     pool += [photo(f"p{i}", f"qp{i}") for i in range(photos)]
@@ -191,7 +196,7 @@ def log_lines(tmp_path) -> list[dict]:
 
 
 def day_dir(deps) -> Path:
-    return deps.repo / "docs" / "private" / "promo" / "20261217"
+    return deps.repo / "docs" / "private" / "promo" / deps.clock.strftime("%Y%m%d")
 
 
 # --- 필수 테스트 -------------------------------------------------------------------
@@ -315,9 +320,7 @@ def test_scrubs_secrets_from_error(tmp_path, fakes):
 # --- 추가 ---------------------------------------------------------------------------
 
 def test_failed_photo_is_replaced_by_another_question(tmp_path, fakes):
-    deps = FakeDeps(tmp_path, big_pool(photos=8))
-    # 오늘 A 순번을 모자이크(4번)에서 시작
-    save_state(auto(tmp_path) / "promo_state.json", PromoState(next_a=4))
+    deps = FakeDeps(tmp_path, big_pool(photos=8))   # A2 = 음식 사진 모자이크
     render = fakes(fetch=fake_fetch(bad={"p0", "p1", "p2", "p3"}))
     s = run(deps, tmp_path)
     assert s.status == "succeeded"
@@ -570,8 +573,10 @@ def mask_cutter(frac, only=None):
 
 
 def sil_deps(tmp_path, **kw):
-    deps = FakeDeps(tmp_path, big_pool(photos=8), **kw)
-    save_state(auto(tmp_path) / "promo_state.json", PromoState(next_a=0))  # silhouette 부터
+    """연예인 사진 날(A1 = 연예인 사진 실루엣)."""
+    pool = big_pool(photos=0) + [photo(f"p{i}", f"qp{i}", title=CELEB_TITLE) for i in range(8)]
+    deps = FakeDeps(tmp_path, pool, **kw)
+    deps.clock = CELEB_DAY
     return deps
 
 
@@ -670,10 +675,10 @@ def test_neon_and_silhouette_fetch_photos(tmp_path, fakes):
     def spy(http, qs, cache_dir):
         fetched.extend(q["question_id"] for q in qs)
         return base(http, qs, cache_dir)
-    for first in (0, 1):   # 0=silhouette, 1=emoji → 다음 칸 neon
+    for first in (0, 1):   # 0 = 연예인 사진 날(실루엣), 1 = 연예인 사진(네온)이 첫 형식인 날
         fetched.clear()
-        deps = FakeDeps(tmp_path / str(first), big_pool(photos=8), cutter=mask_cutter(0.3))
-        save_state(auto(tmp_path / str(first)) / "promo_state.json", PromoState(next_a=[0, 2][first]))
+        deps = sil_deps(tmp_path / str(first), cutter=mask_cutter(0.3))
+        deps.clock = CELEB_DAY + timedelta(days=2 * first)
         fakes(fetch=spy)
         s = run(deps, tmp_path / str(first))
         assert s.status == "succeeded" and fetched
@@ -706,7 +711,7 @@ def test_silhouette_tries_candidates_for_the_quiz_type(tmp_path, fakes):
     cutter = mask_cutter(0.3)
     deps = FakeDeps(tmp_path, [*big_pool(photos=0)] + [photo(f"p{i}", f"qp{i}", title="4세대 아이돌 얼굴 퀴즈")
                                                      for i in range(8)], cutter=cutter)
-    save_state(auto(tmp_path) / "promo_state.json", PromoState(next_a=0))
+    deps.clock = CELEB_DAY
     render = fakes()
     s = run(deps, tmp_path)
     assert s.status == "succeeded" and render.a_calls[0].format == "silhouette"
@@ -803,3 +808,26 @@ def test_local_deps_depth_never_raises(tmp_path, monkeypatch):
     monkeypatch.setattr(deps_mod, "load_cutter", lambda md=None: seen.append(md) or "cut-fn")
     assert d.depth() == "depth-fn" and d.cutter() == "cut-fn"
     assert seen == [str(tmp_path / "m")] * 2
+
+
+# --- 주제 영상 -------------------------------------------------------------------------
+
+def test_hook_matches_topic_and_fallback_is_noted(tmp_path, fakes):
+    render = fakes()
+    s = run(FakeDeps(tmp_path, big_pool()), tmp_path)
+    assert s.status == "succeeded"
+    assert [it.topic for it in render.a_calls] == ["kpop_song", "food_photo"]
+    assert render.a_args[1]["hook"].line2 == "이 음식 이름은?"
+    assert "캐릭터" not in render.a_args[1]["hook"].line2
+    assert "A2 주제 동물: 문제가 모자라 음식으로 대신" in s.notes
+
+
+def test_celeb_day_hook_names_idol(tmp_path, fakes):
+    render = fakes()
+    deps = sil_deps(tmp_path, cutter=mask_cutter(0.3))
+    s = run(deps, tmp_path)
+    assert s.status == "succeeded"
+    assert render.a_calls[0].topic == "celeb_photo"
+    assert render.a_args[0]["hook"].line2 == "이 아이돌 누구?"
+    pack = (day_dir(deps) / "pack.md").read_text(encoding="utf-8")
+    assert "## A1 · 연예인 사진 실루엣 퀴즈" in pack

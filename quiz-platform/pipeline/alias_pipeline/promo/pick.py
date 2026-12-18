@@ -1,7 +1,9 @@
 """그날 홍보 묶음에 넣을 공개 퀴즈 문제 고르기. 순수 함수(입출력·상태 변경 없음).
 
 고르는 순서: A 영상 2개 → B(본곡 + 예비 곡) → 커뮤니티 글 1개.
-한 묶음 안에서 같은 퀴즈·같은 문제·같은 곡은 한 번만 쓴다.
+A 영상 하나는 한 주제(topics.py)의 문제 3개로 만든다. 주제·형식은 날짜로 정한다(A1 연예인, A2 6일 주기).
+같은 문제·같은 곡은 묶음에서 한 번만, 퀴즈는 항목(영상·B 곡·커뮤니티)끼리 겹치지 않는다.
+A 영상 안에서는 한 퀴즈에서 3문제를 모두 가져오는 것을 먼저 노린다.
 A 는 그날 P5 가 공개한 퀴즈(`prefer_quiz_id`)의 문제를 B 몫으로 남겨 둔다.
 """
 import json
@@ -15,9 +17,12 @@ from pydantic import BaseModel, Field
 
 from alias_pipeline.promo.chosung import chosung
 from alias_pipeline.promo.state import PromoState
+from alias_pipeline.promo.topics import (
+    SUBJECT_QUESTION, TOPIC_LABEL, a1_topics, a2_topics, format_order, question_subject, ro, topic_of,
+)
 from alias_pipeline.text import norm
 
-# 사진·글자 번갈아: 평소 2칸 전진이라 하루 = 사진 형식 1 + 글자 형식 1
+# A 영상 형식 전체(주제별로 쓸 수 있는 형식은 topics.TOPIC_FORMATS)
 A_FORMATS = ("silhouette", "emoji", "neon", "chosung", "mosaic", "year")
 PHOTO_FORMATS = ("silhouette", "neon", "mosaic")  # 사진 문제를 쓰는 형식
 CM_REFS = ("cm_kpop", "cm_anime")
@@ -36,6 +41,7 @@ _PAREN_TAIL = re.compile(r"\s*[(（].*[)）]\s*$")
 class AItem(BaseModel):
     format: str
     questions: list[dict]
+    topic: str | None = None  # topics.TOPICS 중 하나(주제 없이 만든 샘플 영상은 None)
 
 
 class CmItem(BaseModel):
@@ -49,8 +55,9 @@ class PackPlan(BaseModel):
     b: list[dict] = Field(default_factory=list)
     cm: CmItem | None = None
     short: list[str] = Field(default_factory=list)
-    next_a: int = 0  # 성공하면 Task 7 이 상태에 넣을 다음 순번
+    next_a: int = 0  # 예전 형식 순번(이제 A 주제·형식은 날짜로 정한다). 상태 파일 호환용으로 그대로 넘긴다
     next_cm: int = 0
+    notes: list[str] = Field(default_factory=list)  # 주제를 대신한 일 등 알릴 것(실행 알림으로 간다)
 
 
 def load_emoji_table(path: Path) -> list[dict]:
@@ -132,6 +139,14 @@ def _mosaic_prompt(q: dict) -> dict | None:
     return {**q, "prompt": q.get("question_text")} if q.get("kind") == "photo" else None
 
 
+def _topic_photo_prompt(q: dict) -> dict | None:
+    """주제 사진 문제: 퀴즈의 문제 문구를 그대로, 비었으면 주제에 맞는 문구(사진 위에 엉뚱한 문구가 뜨지 않게)."""
+    if q.get("kind") != "photo":
+        return None
+    text = str(q.get("question_text") or "").strip()
+    return {**q, "prompt": text or SUBJECT_QUESTION.get(question_subject(q) or "", "이 사진은?")}
+
+
 def _year_prompt(q: dict) -> dict | None:
     opts = q.get("options") or []
     if q.get("kind") != "year" or len(opts) != 4 or not song_parts(q):
@@ -154,20 +169,20 @@ def _text_prompt(q: dict) -> dict | None:
 class _Pack:
     """한 묶음에서 이미 쓴 퀴즈·문제·곡."""
 
-    def __init__(self, reserved_quiz: str | None):
+    def __init__(self, reserved_quiz: str | None, quiz_last: dict[str, str] | None = None):
+        self.quiz_last = quiz_last or {}   # 퀴즈 → 그 퀴즈 문제를 마지막으로 쓴 날(YYYY-MM-DD)
         self.quizzes: set[str] = set()
         self.qids: set[str] = set()
         self.songs: set[tuple[str, str]] = set()
         self.reserved_quiz = reserved_quiz
 
     def take(self, cands: list[dict], make: Callable[[dict], dict | None], n: int,
-             allow_reserved: bool = False, one_quiz_ok: bool = False) -> list[dict]:
-        """후보에서 n 개를 모은다. 모자라면 아무것도 쓰지 않고 [] (묶음 기록도 그대로).
-        one_quiz_ok: 이 항목 안에서는 같은 퀴즈를 여러 번 써도 된다(연도 영상). 묶음의 다른 항목과는 여전히 겹치지 않는다."""
+             allow_reserved: bool = False) -> list[dict]:
+        """후보에서 퀴즈가 모두 다른 n 개를 모은다(B 곡·커뮤니티). 모자라면 아무것도 쓰지 않고 [] (묶음 기록도 그대로)."""
         got, quizzes, songs = [], set(), set()
         for q in cands:
             quiz, qid, key = q.get("quiz_id"), q.get("question_id"), _song_key(q)
-            if qid in self.qids or quiz in self.quizzes or (quiz in quizzes and not one_quiz_ok):
+            if qid in self.qids or quiz in self.quizzes or quiz in quizzes:
                 continue
             if quiz == self.reserved_quiz and not allow_reserved:
                 continue
@@ -189,14 +204,56 @@ class _Pack:
         self.qids |= {q["question_id"] for q in got}
         return got
 
+    def take_topic(self, cands: list[dict], make: Callable[[dict], dict | None], n: int) -> list[dict]:
+        """한 주제의 후보에서 n 개. 모자라면 [] (묶음 기록 그대로).
+        - n 개 이상 쓸 수 있는 퀴즈가 있으면 그중 가장 덜 최근에 쓴 퀴즈 하나에서 모두(안 쓴 퀴즈가 먼저,
+          같으면 후보 순서 = 날짜로 섞은 순서). 같은 주제가 이어지는 날에도 퀴즈가 바뀐다.
+        - 없으면 쓸 수 있는 문제가 가장 많은 퀴즈부터 채우고 같은 주제의 다른 퀴즈로 메운다.
+        어느 경우든 첫 문제는 가장 많이 나온 퀴즈의 문제다(고정 댓글 링크)."""
+        groups: dict[str, list[tuple[dict, tuple[str, str] | None]]] = {}
+        for q in cands:
+            quiz, qid, key = q.get("quiz_id"), q.get("question_id"), _song_key(q)
+            if qid in self.qids or quiz in self.quizzes or quiz == self.reserved_quiz:
+                continue
+            if key and key in self.songs:
+                continue
+            item = make(q)
+            if item is not None:
+                groups.setdefault(quiz, []).append((item, key))
+        def distinct(g):   # 같은 곡은 한 번만 세어 실제로 뽑을 수 있는 개수
+            return len({k for _, k in g if k}) + sum(1 for _, k in g if not k)
+        full = [g for g in groups.values() if distinct(g) >= n]
+        if full:   # sorted 는 안정 정렬: 같으면 먼저 나온 퀴즈
+            order = sorted(full, key=lambda g: self.quiz_last.get(g[0][0].get("quiz_id"), ""))[:1]
+        else:
+            order = sorted(groups.values(), key=len, reverse=True)
+        got, songs = [], set()
+        for group in order:
+            for item, key in group:
+                if key and key in songs:
+                    continue
+                got.append(item)
+                if key:
+                    songs.add(key)
+                if len(got) == n:
+                    break
+            if len(got) == n:
+                break
+        if len(got) < n:
+            return []
+        self.quizzes |= {q.get("quiz_id") for q in got}
+        self.songs |= songs
+        self.qids |= {q["question_id"] for q in got}
+        return got
+
 
 def _a_maker(fmt: str, table: dict) -> Callable[[dict], dict | None]:
     return {
         "emoji": lambda q: _emoji_prompt(q, table),
         "chosung": _chosung_prompt,
-        "silhouette": _mosaic_prompt,
-        "neon": _mosaic_prompt,
-        "mosaic": _mosaic_prompt,
+        "silhouette": _topic_photo_prompt,
+        "neon": _topic_photo_prompt,
+        "mosaic": _topic_photo_prompt,
         "year": _year_prompt,
     }[fmt]
 
@@ -215,18 +272,41 @@ def _b_order(songs: list[dict], table: dict, prefer_quiz_id: str | None, rng: ra
     return sorted(mixed, key=rank)
 
 
-def _advance(offsets: list[int]) -> int:
-    """다음 날 순번이 오늘 순번에서 몇 칸 갈지. 같은 형식이 이틀 연속 첫 자리에 오지 않게 한다.
-    - 건너뛴 형식 없이 2개(0, 1칸): 평소처럼 2칸.
-    - 건너뛴 형식이 있었으면 오늘 두 번째 형식에서 시작한다(오늘 만들 수 있었고 첫 자리와 다르다).
-    - 1개만 만들었으면 그다음 칸, 하나도 못 만들었으면 2칸."""
-    if offsets == list(range(A_PER_DAY)):
-        return A_PER_DAY
-    if len(offsets) >= 2:
-        return offsets[-1]
-    if offsets:
-        return offsets[0] + 1
-    return A_PER_DAY
+def _topic_item(pack: _Pack, by_topic: dict[str, list[dict]], topic: str, today: date,
+                table: dict) -> AItem | None:
+    """주제 하나로 A 영상 하나. 그날 형식부터 차례로 시도한다(연도는 연도 문제, 이모지·초성은 노래 문제만)."""
+    for fmt in format_order(topic, today):
+        got = pack.take_topic(by_topic.get(topic, []), _a_maker(fmt, table), A_QUESTIONS)
+        if got:
+            return AItem(format=fmt, questions=got, topic=topic)
+    return None
+
+
+def _pick_a(pack: _Pack, cands: list[dict], today: date, table: dict,
+            short: list[str], notes: list[str]) -> list[AItem]:
+    """A1(연예인) → A2(6일 주기). 그날 주제를 못 채우면 순서대로 다음 주제를 쓰고 notes 에 한 줄 남긴다."""
+    by_topic: dict[str, list[dict]] = {}
+    for q in cands:
+        t = topic_of(q)
+        if t:
+            by_topic.setdefault(t, []).append(q)
+    a: list[AItem] = []
+    a1_topic: str | None = None
+    for slot in ("A1", "A2"):
+        order = a1_topics(today) if slot == "A1" else a2_topics(today, a1_topic)
+        item = next((it for it in (_topic_item(pack, by_topic, t, today, table) for t in order) if it), None)
+        want = TOPIC_LABEL[order[0]]
+        if item is None:
+            short.append(f"{slot} 주제 {want}: 어느 주제도 문제가 {A_QUESTIONS}개 미만이라 건너뜀")
+            continue
+        if item.topic != order[0]:
+            notes.append(f"{slot} 주제 {want}: 문제가 모자라 {ro(TOPIC_LABEL[item.topic])} 대신")
+        if slot == "A1":
+            a1_topic = item.topic
+        a.append(item)
+    if len(a) < A_PER_DAY:
+        short.append(f"A 영상 {len(a)}/{A_PER_DAY}개만 만듦")
+    return a
 
 
 def pick_pack(pool: list[dict], st: PromoState, today: date, suspects: set[str], deny: set[str],
@@ -235,25 +315,17 @@ def pick_pack(pool: list[dict], st: PromoState, today: date, suspects: set[str],
     table = {(norm(r["artist"]), norm(r["title"])): r["emoji"] for r in emoji_table}
     cands = eligible(pool, st, today, suspects, deny)
     rng.shuffle(cands)
-    pack = _Pack(prefer_quiz_id)
+    quiz_last: dict[str, str] = {}
+    for q in pool:
+        day = st.used.get(q.get("question_id") or "")
+        if day and q.get("quiz_id"):
+            quiz_last[q["quiz_id"]] = max(quiz_last.get(q["quiz_id"], ""), day)
+    pack = _Pack(prefer_quiz_id, quiz_last)
     short: list[str] = []
 
-    # A: 순번에서 시작해 형식을 돌며 만들 수 있는 것 2개
-    a: list[AItem] = []
-    offsets: list[int] = []  # 만든 형식이 순번에서 몇 칸 뒤였는지
-    for i in range(len(A_FORMATS)):
-        if len(a) == A_PER_DAY:
-            break
-        fmt = A_FORMATS[(st.next_a + i) % len(A_FORMATS)]
-        # 연도 문제는 퀴즈 두 개에 몰려 있어, 연도 영상 하나는 한 퀴즈에서 3문제를 모두 가져와도 된다
-        got = pack.take(cands, _a_maker(fmt, table), A_QUESTIONS, one_quiz_ok=(fmt == "year"))
-        if got:
-            a.append(AItem(format=fmt, questions=got))
-            offsets.append(i)
-        else:
-            short.append(f"A {fmt}: 쓸 수 있는 문제가 {A_QUESTIONS}개 미만이라 건너뜀")
-    if len(a) < A_PER_DAY:
-        short.append(f"A 영상 {len(a)}/{A_PER_DAY}개만 만듦")
+    # A: 날짜로 정한 주제(A1 연예인 → A2 주기), 영상 하나 = 한 주제
+    notes: list[str] = []
+    a = _pick_a(pack, cands, today, table, short, notes)
 
     # B: 그날 P5 퀴즈 → 이모지 표 곡 → 플레이 많은 퀴즈
     b: list[dict] = []
@@ -285,5 +357,4 @@ def pick_pack(pool: list[dict], st: PromoState, today: date, suspects: set[str],
     if cm is None:
         short.append(f"커뮤니티 {ref}: 쓸 수 있는 문제가 {CM_QUESTIONS}개 미만")
 
-    return PackPlan(a=a, b=b, cm=cm, short=short,
-                    next_a=st.next_a + _advance(offsets), next_cm=st.next_cm + 1)
+    return PackPlan(a=a, b=b, cm=cm, short=short, notes=notes, next_a=st.next_a, next_cm=st.next_cm + 1)

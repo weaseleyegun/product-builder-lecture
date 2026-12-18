@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveCmd, assembleCmd, submitCmd, statusCmd, unpublishCmd } from '../scripts/gen_song_quiz.mjs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { resolveCmd, assembleCmd, submitCmd, statusCmd, unpublishCmd, uploadCmd, validateCmd } from '../scripts/gen_song_quiz.mjs';
 
 const okInfo = (artist, title) => ({ ok: true, title: `${artist} - ${title} (Official MV)`, author: `${artist} Official` });
 const mkDeps = (table, over = {}) => ({
@@ -126,4 +129,43 @@ test('assemble of 30 real songs is valid with an LLM description and without one
         assert.equal(r.draft.questions.length, 30);
         if (description) assert.equal(r.draft.description, llm);
     }
+});
+
+// 연예인 사진 퀴즈: 이미지 올리기(build_image_quiz.mjs 와 같은 경로)와 검사만 하는 validate
+test('upload posts each file to ugc-images under the admin folder and returns public urls', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'up-'));
+    const a = join(dir, '01.jpg'), b = join(dir, '02.png');
+    writeFileSync(a, Buffer.from([1, 2, 3])); writeFileSync(b, Buffer.from([4]));
+    const calls = [];
+    const fetchImpl = async (url, init) => { calls.push({ url, init }); return { ok: true, status: 200, text: async () => '' }; };
+    const out = await uploadCmd({ files: [a, b] }, { token: 'eyJsecret.t.v', uid: 'u1', supabaseUrl: 'https://x.supabase.co', anonKey: 'anonsecret', fetchImpl });
+    assert.equal(out.urls.length, 2);
+    assert.match(out.urls[0], /^https:\/\/x\.supabase\.co\/storage\/v1\/object\/public\/ugc-images\/u1\/.+-0-.+\.jpg$/);
+    assert.match(out.urls[1], /\.png$/);
+    assert.equal(calls[0].init.headers['Content-Type'], 'image/jpeg');
+    assert.equal(calls[1].init.headers['Content-Type'], 'image/png');
+    assert.equal(calls[0].init.headers['x-upsert'], 'false');
+    assert.ok(calls[0].url.startsWith('https://x.supabase.co/storage/v1/object/ugc-images/u1/'));
+    assert.ok(!JSON.stringify(out).includes('secret'));
+});
+
+test('upload refuses files over 1MB or of other types and stops on a failed upload', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'up-'));
+    const big = join(dir, 'big.jpg'), gif = join(dir, 'a.gif'), ok = join(dir, 'ok.jpg');
+    writeFileSync(big, Buffer.alloc(1024 * 1024 + 1)); writeFileSync(gif, Buffer.from([1])); writeFileSync(ok, Buffer.from([1]));
+    const ctx = { token: 't', uid: 'u', supabaseUrl: 'https://x.supabase.co', anonKey: 'k', fetchImpl: async () => ({ ok: true, status: 200, text: async () => '' }) };
+    await assert.rejects(uploadCmd({ files: [big] }, ctx), /1MB/);
+    await assert.rejects(uploadCmd({ files: [gif] }, ctx), /jpeg\/png/);
+    await assert.rejects(uploadCmd({ files: [ok] }, { ...ctx, fetchImpl: async () => ({ ok: false, status: 403, text: async () => 'denied' }) }), /403/);
+});
+
+test('validate checks a draft with the worker validator without any network', () => {
+    const q = (i) => ({ answer: `정답${i}`, videoId: `https://upload.wikimedia.org/x/${i}.jpg`, startTime: 0, endTime: 15,
+        options: [0, 1, 2, 3].map((k) => ({ id: 'ABCD'[k], text: k === 0 ? `정답${i}` : `오답${i}-${k}`, isCorrect: k === 0 })) });
+    const draft = { title: '남자 아이돌 얼굴 블러 퀴즈 2탄', description: '가'.repeat(300), revealMode: 'blur', questions: Array.from({ length: 10 }, (_, i) => q(i)) };
+    assert.deepEqual(validateCmd({ draft }), { ok: true, errors: [] });
+    const bad = validateCmd({ draft: { ...draft, description: 'short' } });
+    assert.equal(bad.ok, false);
+    const dup = validateCmd({ draft, existingDescriptions: [draft.description] });
+    assert.equal(dup.ok, false);
 });

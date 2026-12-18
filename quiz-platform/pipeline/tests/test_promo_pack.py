@@ -183,3 +183,53 @@ def test_cm_fallback_copy_and_fit_are_neutral(tmp_path):
     t = pack_text(tmp_path, p=p)
     sec = t[t.index("## 커뮤니티 글"):].split("\n## ")[0]
     assert "애니" not in sec and "게임" not in sec and "ref=cm_anime" in sec
+
+
+# --- 주제 문구 -----------------------------------------------------------------
+
+SUBJECTS = ("idol", "group", "player", "star", "food", "place", "anime", "animal", "art")
+WHAT = {"idol": "아이돌", "group": "그룹", "player": "축구", "star": "스타", "food": "음식", "place": "명소",
+        "anime": "애니", "animal": "동물", "art": "명화"}
+
+
+def _all_topic_copies():
+    from alias_pipeline.promo.copy import a_copy
+    out = []
+    for i in range(6):
+        d = date(2026, 12, 18 + i)
+        for fmt in ("silhouette", "neon", "mosaic"):
+            for sub in SUBJECTS:
+                out.append((fmt, sub, a_copy(fmt, d, i % 2, subject=sub)))
+        for fmt in ("emoji", "chosung", "year"):
+            out.append((fmt, "kpop", a_copy(fmt, d, i % 2, subject="kpop")))
+    return out
+
+
+def test_topic_copy_names_the_topic_and_keeps_limits():
+    for fmt, sub, c in _all_topic_copies():
+        assert len(c["title"]) <= 100, c["title"]
+        assert 3 <= len(c["tags"]) <= 5 and c["tags"][0] == "#Shorts", c["tags"]
+        assert "{url}" in c["comment"]
+        want = "K-POP" if sub == "kpop" else WHAT[sub]
+        assert want in c["title"], (fmt, sub, c["title"])
+        if sub != "anime":
+            assert "캐릭터" not in c["title"] + c["desc"]
+        if fmt == "neon":
+            assert "또렷" not in c["desc"] and "선명" not in c["desc"]
+
+
+def test_topic_copy_rotates_and_unknown_subject_keeps_old_copy():
+    from alias_pipeline.promo.copy import a_copy
+    titles = {a_copy("mosaic", date(2026, 12, d), subject="food")["title"] for d in range(10, 13)}
+    assert len(titles) == 3
+    assert a_copy("emoji", TODAY) == a_copy("emoji", TODAY, subject=None)
+
+
+def test_pack_heading_and_copy_follow_the_topic(tmp_path):
+    food = [q(str(i), f"qf{i}", kind="photo", answer="찜닭", expl="정답은 찜닭입니다.") for i in range(3)]
+    for x in food:
+        x["quiz_title"] = "한국 음식 사진 줌 인 퀴즈"
+    p = PackPlan(a=[AItem(format="mosaic", questions=food, topic="food_photo")])
+    t = pack_text(tmp_path, files={"A1": "A1.mp4"}, p=p, short=[])
+    assert "## A1 · 음식 모자이크 사진 퀴즈 (`A1.mp4`" in t
+    assert "#음식퀴즈" in t
