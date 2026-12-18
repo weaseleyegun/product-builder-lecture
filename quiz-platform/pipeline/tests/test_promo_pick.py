@@ -373,3 +373,19 @@ def test_every_format_has_copy():
     for fmt in A_FORMATS:
         c = a_copy(fmt, TODAY)
         assert c["title"] and "{url}" in c["comment"]
+
+
+def test_same_theme_on_next_day_uses_least_recently_used_quiz():
+    names = HANGUL_SONGS + ["가시", "거짓말", "눈의 꽃", "사랑했지만"]
+    pool = [song(f"a{i}", "qa", f"가{i} - {t}", title=KPOP) for i, t in enumerate(names[:8])]
+    pool += [song(f"b{i}", "qb", f"나{i} - {t}", title=KPOP) for i, t in enumerate(names[8:])]
+    day1 = EVEN + timedelta(days=1)
+    p1 = pick_pack(pool, PromoState(), day1, set(), set(), [], None)
+    k1 = next(it for it in p1.a if it.topic == "kpop_song")
+    q1 = {q["quiz_id"] for q in k1.questions}
+    assert len(q1) == 1
+    used = {q["question_id"]: day1.isoformat() for it in p1.a for q in it.questions}
+    p2 = pick_pack(pool, PromoState(used=used), day1 + timedelta(days=1), set(), set(), [], None)
+    k2 = next(it for it in p2.a if it.topic == "kpop_song")
+    q2 = {q["quiz_id"] for q in k2.questions}
+    assert len(q2) == 1 and q2 != q1   # 3문제 이상 남은 퀴즈가 둘이면 덜 최근에 쓴 퀴즈

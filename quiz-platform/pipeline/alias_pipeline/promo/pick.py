@@ -169,7 +169,8 @@ def _text_prompt(q: dict) -> dict | None:
 class _Pack:
     """한 묶음에서 이미 쓴 퀴즈·문제·곡."""
 
-    def __init__(self, reserved_quiz: str | None):
+    def __init__(self, reserved_quiz: str | None, quiz_last: dict[str, str] | None = None):
+        self.quiz_last = quiz_last or {}   # 퀴즈 → 그 퀴즈 문제를 마지막으로 쓴 날(YYYY-MM-DD)
         self.quizzes: set[str] = set()
         self.qids: set[str] = set()
         self.songs: set[tuple[str, str]] = set()
@@ -204,8 +205,11 @@ class _Pack:
         return got
 
     def take_topic(self, cands: list[dict], make: Callable[[dict], dict | None], n: int) -> list[dict]:
-        """한 주제의 후보에서 n 개. 쓸 수 있는 문제가 가장 많은 퀴즈부터 채운다(같으면 후보 순서가 앞선 퀴즈).
-        그래서 첫 문제는 늘 가장 많이 나온 퀴즈의 문제다(고정 댓글 링크). 모자라면 [] (묶음 기록 그대로)."""
+        """한 주제의 후보에서 n 개. 모자라면 [] (묶음 기록 그대로).
+        - n 개 이상 쓸 수 있는 퀴즈가 있으면 그중 가장 덜 최근에 쓴 퀴즈 하나에서 모두(안 쓴 퀴즈가 먼저,
+          같으면 후보 순서 = 날짜로 섞은 순서). 같은 주제가 이어지는 날에도 퀴즈가 바뀐다.
+        - 없으면 쓸 수 있는 문제가 가장 많은 퀴즈부터 채우고 같은 주제의 다른 퀴즈로 메운다.
+        어느 경우든 첫 문제는 가장 많이 나온 퀴즈의 문제다(고정 댓글 링크)."""
         groups: dict[str, list[tuple[dict, tuple[str, str] | None]]] = {}
         for q in cands:
             quiz, qid, key = q.get("quiz_id"), q.get("question_id"), _song_key(q)
@@ -216,7 +220,13 @@ class _Pack:
             item = make(q)
             if item is not None:
                 groups.setdefault(quiz, []).append((item, key))
-        order = sorted(groups.values(), key=len, reverse=True)   # sorted 는 안정 정렬: 같으면 먼저 나온 퀴즈
+        def distinct(g):   # 같은 곡은 한 번만 세어 실제로 뽑을 수 있는 개수
+            return len({k for _, k in g if k}) + sum(1 for _, k in g if not k)
+        full = [g for g in groups.values() if distinct(g) >= n]
+        if full:   # sorted 는 안정 정렬: 같으면 먼저 나온 퀴즈
+            order = sorted(full, key=lambda g: self.quiz_last.get(g[0][0].get("quiz_id"), ""))[:1]
+        else:
+            order = sorted(groups.values(), key=len, reverse=True)
         got, songs = [], set()
         for group in order:
             for item, key in group:
@@ -305,7 +315,12 @@ def pick_pack(pool: list[dict], st: PromoState, today: date, suspects: set[str],
     table = {(norm(r["artist"]), norm(r["title"])): r["emoji"] for r in emoji_table}
     cands = eligible(pool, st, today, suspects, deny)
     rng.shuffle(cands)
-    pack = _Pack(prefer_quiz_id)
+    quiz_last: dict[str, str] = {}
+    for q in pool:
+        day = st.used.get(q.get("question_id") or "")
+        if day and q.get("quiz_id"):
+            quiz_last[q["quiz_id"]] = max(quiz_last.get(q["quiz_id"], ""), day)
+    pack = _Pack(prefer_quiz_id, quiz_last)
     short: list[str] = []
 
     # A: 날짜로 정한 주제(A1 연예인 → A2 주기), 영상 하나 = 한 주제
