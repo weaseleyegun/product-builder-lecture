@@ -67,6 +67,10 @@ MODE_SHAPE = {"blur": "흐릿한", "mosaic": "네모 조각으로 가려진"}
 TITLE_TAIL = {"blur": "흐릿한 사진 속", "mosaic": "네모 조각 속"}
 
 
+class TopicNetworkError(Exception):
+    """위키데이터 질의 실패(재시도 뒤). 그 주제만 건너뛰고 다음 주제로 간다."""
+
+
 class CelebDeps(Protocol):
     def now(self) -> datetime: ...
     def scrub(self, text: str) -> str: ...
@@ -185,7 +189,8 @@ def _dob(s: str | None) -> date | None:
         return None
 
 
-def parse_people(bindings: list[dict], topic: CelebTopic, today: date) -> list[Person]:
+def parse_people(bindings: list[dict], topic: CelebTopic, today: date,
+                 spellings: dict[str, str] | None = None) -> list[Person]:
     """SPARQL 행 → 인물(사이트링크 내림차순). 생일이 없거나 만 19세가 안 된 사람, 한국어 이름이 없는 사람은 뺀다.
     아이돌은 사이트링크가 가장 많은 그룹을 쓰고, 그 그룹의 한국어 이름이 없으면 뺀다. 사진은 파일 이름 순 첫 번째."""
     cutoff = _cutoff(today)
@@ -240,7 +245,10 @@ def parse_people(bindings: list[dict], topic: CelebTopic, today: date) -> list[P
             groups = {k: v for k, v in p["groups"].items() if not v["ended"]} or p["groups"]   # 끝난 그룹은 다른 그룹이 있으면 무시
             gq, g = min(groups.items(), key=lambda kv: (-kv[1]["links"], kv[0]))
             if p["links"] < g["links"]:      # 본인이 그룹보다 유명하면(솔로 가수가 프로젝트 그룹에 든 경우) 이름만
-                group_label = clean_label(group_kw.get(gq)) or clean_label(g["ko"])   # 위키백과 제목 → 한국어 이름
+                names = [n for n in (clean_label(group_kw.get(gq)), clean_label(g["ko"])) if n]
+                # 기존 이미지 퀴즈가 이 그룹을 한글로 적어 왔으면(예: 블랙핑크, 엑소) 그 표기를 그대로 쓴다
+                known = [spellings[normalize_text(n)] for n in names if spellings and normalize_text(n) in spellings]
+                group_label = known[0] if known else (names[0] if names else "")   # 위키백과 제목 → 한국어 이름
                 if not group_label:
                     continue
         answer = f"{group_label} {label}" if group_label else label
@@ -248,6 +256,20 @@ def parse_people(bindings: list[dict], topic: CelebTopic, today: date) -> list[P
             continue
         out.append(Person(qid=q, label=label, ko_label=clean_label(p["ko"]) or None, links=p["links"], image=sorted(p["imgs"])[0], group_label=group_label, answer=answer))
     return sorted(out, key=lambda p: (-p.links, p.qid))
+
+
+def existing_group_spellings(targets: dict) -> dict[str, str]:
+    """사람 사진 퀴즈 정답의 그룹 부분(마지막 낱말 앞)이 한글이면 정규형 → 그 표기. 'BTS 슈가' 처럼 한글이 아니면 넣지 않는다."""
+    out: dict[str, str] = {}
+    for v in targets.get("videos", []):
+        if not str(v.get("video_id") or "").startswith("http") or quiz_type(v.get("quiz_title")) != "people":
+            continue
+        parts = str(v.get("answer") or "").split()
+        if len(parts) >= 2:
+            prefix = " ".join(parts[:-1])
+            if _HANGUL.search(prefix):
+                out.setdefault(normalize_text(prefix), prefix)
+    return out
 
 
 def existing_keys(targets: dict) -> tuple[set[str], set[str]]:
@@ -299,14 +321,18 @@ def shape_problem(mask: Image.Image) -> str | None:
 
 
 def explanation(answer: str, meta: dict) -> str | None:
-    """기존 이미지 퀴즈와 같은 형식. 300자를 넘으면 작성자·파일 이름을 줄이고, 그래도 넘으면 None(그 사람은 뺀다)."""
-    creator = meta.get("creator") or "작자 미상"
-    for cmax, fmax in ((80, 60), (40, 40), (20, 20)):
-        text = (f"정답은 {answer}입니다. 이미지: {creator[:cmax]}, {meta['license']}, commons "
-                f"({str(meta['file'])[:fmax]}) {meta['page']}")
+    """기존 이미지 퀴즈와 같은 형식. 작성자 이름은 자르지 않는다(작성자 없으면 None).
+    300자를 넘으면 파일 이름을 줄이고, 그래도 넘으면 파일 이름을 빼고(작성자·라이선스·주소는 남김), 그래도 넘으면 None."""
+    creator = str(meta.get("creator") or "").strip()
+    if not creator:
+        return None
+    head = f"정답은 {answer}입니다. 이미지: {creator}, {meta['license']}, commons"
+    for fmax in (60, 40, 20):
+        text = f"{head} ({str(meta['file'])[:fmax]}) {meta['page']}"
         if len(text) <= EXPLANATION_MAX:
             return text
-    return None
+    text = f"{head} {meta['page']}"
+    return text if len(text) <= EXPLANATION_MAX else None
 
 
 def commons_meta(info: dict) -> dict | None:
@@ -318,7 +344,7 @@ def commons_meta(info: dict) -> dict | None:
     thumb = (ii.get("thumburl") or ii.get("url") or "").replace("https://thumb.wikimedia.org/", "https://upload.wikimedia.org/").split("?")[0]
     return {"thumb": thumb, "mime": ii.get("mime") or "", "page": ii.get("descriptionurl") or "",
             "license": strip_html((m.get("LicenseShortName") or {}).get("value")),
-            "creator": strip_html((m.get("Artist") or {}).get("value"))[:80],
+            "creator": strip_html((m.get("Artist") or {}).get("value")),
             "file": str(pages[0].get("title") or "").removeprefix("File:")}
 
 
@@ -352,6 +378,8 @@ def check_photo(deps: CelebDeps, cutter: Callable, person: Person, path: Path) -
         return None, "no_imageinfo"
     if not license_ok(meta["license"]):
         return None, "license"
+    if not meta["creator"]:
+        return None, "no_credit"      # 작자 미상으로는 내지 않는다
     if meta["mime"] not in ("image/jpeg", "image/png"):
         return None, "mime"
     try:
@@ -495,15 +523,22 @@ def build_draft(topic: CelebTopic, title: str, mode: str, description: str, phot
 
 
 def collect(deps: CelebDeps, cutter: Callable, topic: CelebTopic, today: date, used: set[str],
-            existing: tuple[set[str], set[str]], img_dir: Path, attempt: dict) -> list[dict]:
+            existing: tuple[set[str], set[str]], img_dir: Path, attempt: dict,
+            spellings: dict[str, str] | None = None) -> list[dict]:
     """주제의 인물을 사이트링크 순으로 보며 사진 검사를 통과한 사람을 QUESTIONS 명까지. attempt 에 수와 이유를 적는다."""
-    rows = deps.get_json(SPARQL_URL, {"query": sparql(topic), "format": "json"})
-    people = parse_people(((rows or {}).get("results") or {}).get("bindings") or [], topic, today)
+    try:
+        rows = deps.get_json(SPARQL_URL, {"query": sparql(topic), "format": "json"})
+    except Exception as e:  # noqa: BLE001 — 네트워크·HTTP 오류는 이 주제만 실패로
+        raise TopicNetworkError(f"{type(e).__name__}: {e}") from None
+    people = parse_people(((rows or {}).get("results") or {}).get("bindings") or [], topic, today, spellings)
     answers, names = existing
     attempt["candidates"] = len(people)
     aliases: dict[str, set[str]] = {}
     if people:
-        res = deps.get_json(SPARQL_URL, {"query": alias_query([p.qid for p in people]), "format": "json"})
+        try:
+            res = deps.get_json(SPARQL_URL, {"query": alias_query([p.qid for p in people]), "format": "json"})
+        except Exception as e:  # noqa: BLE001
+            raise TopicNetworkError(f"{type(e).__name__}: {e}") from None
         for r in ((res or {}).get("results") or {}).get("bindings") or []:
             aliases.setdefault(_qid(_val(r, "p")), set()).add(normalize_text(clean_label(_val(r, "a"))))
     skipped: dict[str, int] = attempt.setdefault("skipped", {})
@@ -558,7 +593,8 @@ def _prepare(deps: CelebDeps, cutter: Callable, topic: CelebTopic, state: GenSta
     """한 주제로 초안(이미지 주소는 커먼즈 썸네일)까지. 10명을 못 채우면 attempt 에 적고 None."""
     entries = _celeb_entries(state)
     used = {q for e in entries for q in e.qids}
-    photos = collect(deps, cutter, topic, deps.now().date(), used, existing_keys(targets), work / "images", attempt)
+    photos = collect(deps, cutter, topic, deps.now().date(), used, existing_keys(targets), work / "images", attempt,
+                     existing_group_spellings(targets))
     if len(photos) < QUESTIONS:
         attempt["stage_failed"], attempt["why"] = "people", f"사진 통과 {len(photos)}명 < {QUESTIONS}"
         return None
@@ -628,7 +664,11 @@ def run_celeb(deps: CelebDeps, *, runs_dir: Path, run_id: str, force: bool = Fal
             attempt: dict = {"topic": topic.key, "title": None, "stage_failed": None, "why": None}
             s.attempts.append(attempt)
             work = run_dir / str(i)
-            built = _prepare(deps, cutter, topic, state, targets, work, attempt)
+            try:
+                built = _prepare(deps, cutter, topic, state, targets, work, attempt)
+            except TopicNetworkError as e:
+                attempt["stage_failed"], attempt["why"] = "network", deps.scrub(str(e))[:200]
+                built = None
             _dump(work / "attempt.json", attempt)
             if built is None:
                 continue
@@ -715,7 +755,7 @@ def contact_sheet(photos: list[dict], path: Path, title: str = "") -> None:
         sheet.paste(im, (x + (cw - im.width) // 2, y + (ch - im.height) // 2))
         d.text((x + 6, y + ch + 2), f"{i + 1}. {p['answer']}", font=f1, fill=(255, 230, 120))
         d.text((x + 6, y + ch + 28), p["license"][:36], font=f2, fill=(220, 220, 220))
-        d.text((x + 6, y + ch + 48), f"{(p.get('creator') or '작자 미상')[:26]} · {p['model']} {p['mask_ratio']}", font=f2, fill=(170, 170, 170))
+        d.text((x + 6, y + ch + 48), f"{(p.get('creator') or '')[:26]} · {p['model']} {p['mask_ratio']}", font=f2, fill=(170, 170, 170))
     path.parent.mkdir(parents=True, exist_ok=True)
     sheet.save(path)
 

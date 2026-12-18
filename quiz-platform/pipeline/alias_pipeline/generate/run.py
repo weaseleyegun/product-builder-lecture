@@ -376,22 +376,73 @@ def run_generate(deps: GenDeps, *, runs_dir: Path, run_id: str, kind: str = "son
     return s
 
 
+# n8n '생성 결과 판단' 노드의 REASONS 와 같은 문구(노래 퀴즈가 건너뛰었을 때 사유 칸에 사진 퀴즈 줄을 함께 싣기 위해)
+SONG_REASONS_KO = {
+    "already_today": "오늘 이미 만들어서 쉬었어요",
+    "pending_backlog": "검토 대기 초안이 5개라서 쉬었어요. 관리자 화면에서 먼저 처리해 주세요",
+    "queue_full": "관리자 초안 대기열이 가득 차서 쉬었어요",
+    "no_topic": "고를 만한 주제가 없었어요",
+    "topics_failed": "주제 3개가 모두 실패했어요",
+    "llm_unavailable": "Ollama 에 연결하지 못했어요",
+}
+CELEB_REASONS_KO = {
+    "not_due": "이틀에 한 번만 만들어요",
+    "disabled": "생성 스위치가 꺼져 있어요",
+    "no_person_model": "사람 누끼 모델이 없어요",
+    "pending_backlog": "검토 대기 초안이 많아요",
+    "queue_full": "관리자 초안 대기열이 가득 찼어요",
+    "topics_failed": "세 주제 모두 실패",
+}
+QUIET_CELEB = {"not_due", "disabled"}
+
+
+def celeb_note(c: GenSummary) -> str:
+    """디스코드 알림에 넣을 연예인 사진 퀴즈 한 줄."""
+    if c.status == "succeeded":
+        return f"📸 사진 퀴즈: {'공개' if c.published else '초안(검토 필요)'} {c.title} ({c.quiz_id})"
+    why = CELEB_REASONS_KO.get(c.reason or "", c.reason or "-")
+    if c.status == "skipped":
+        return f"📸 사진 퀴즈: 건너뜀({why})"
+    return f"📸 사진 퀴즈 실패: {why}" + (f" · {c.error[:200]}" if c.error else "")
+
+
+def attach_celeb(song: GenSummary, c: GenSummary) -> None:
+    """n8n 워크플로를 바꾸지 않고 알림에 보이게 노래 요약에 싣는다(gen_runs.jsonl 의 노래 줄은 이미 써서 바뀌지 않는다).
+    알림이 그리는 칸: 성공·실패는 error('참고:'/'오류:'), 건너뜀은 reason('사유:'), 그리고 모든 경우 unpublished·unpublish_failed·switch_disabled.
+    노래가 already_today 이고 사진도 조용히 건너뛰었으면(not_due·disabled) 그대로 둬서 n8n 이 알림을 보내지 않게 한다."""
+    song.unpublished += [q for q in c.unpublished if q not in song.unpublished]
+    song.unpublish_failed += [q for q in c.unpublish_failed if q not in song.unpublish_failed]
+    if c.switch_disabled:
+        song.switch_disabled = "; ".join(x for x in (song.switch_disabled, c.switch_disabled) if x)
+    note = celeb_note(c)
+    if song.status == "skipped":
+        if song.reason == "already_today" and c.status == "skipped" and c.reason in QUIET_CELEB:
+            return
+        song.reason = f"{SONG_REASONS_KO.get(song.reason or '', song.reason or '-')}\n{note}"
+    else:
+        song.error = "\n".join(x for x in (song.error, note) if x)
+
+
 def run_daily(deps, *, runs_dir: Path, run_id: str, force: bool = False,
               progress: Callable[[str], None] = lambda s: None) -> GenSummary:
     """매일 생성 한 번(POST /generate kind=song_quiz): 노래 퀴즈 → 연예인 사진 퀴즈. 둘은 서로 독립이다.
-    돌려주는 값은 노래 퀴즈 결과 그대로이고(n8n 알림이 보던 것), 연예인 사진 퀴즈는 run_id 뒤에 -celeb 을 붙여
-    gen_runs.jsonl 에 kind=celeb_photo_quiz 로 따로 한 줄 남긴다. 노래 쪽이 예외를 던져도 연예인 쪽은 돈다."""
+    연예인 사진 퀴즈는 run_id 뒤에 -celeb 을 붙여 gen_runs.jsonl 에 kind=celeb_photo_quiz 로 따로 한 줄 남기고,
+    그 결과 한 줄을 돌려주는 노래 요약에 실어 n8n 디스코드 알림에 보이게 한다(attach_celeb). 노래 쪽이 예외를 던져도 연예인 쪽은 돈다."""
     from . import celeb
+    song = None
     try:
-        return run_generate(deps, runs_dir=runs_dir, run_id=run_id, kind="song_quiz", force=force, progress=progress)
+        song = run_generate(deps, runs_dir=runs_dir, run_id=run_id, kind="song_quiz", force=force, progress=progress)
     finally:
         try:
-            celeb.run_celeb(deps, runs_dir=runs_dir, run_id=f"{run_id}-celeb", progress=progress)
+            c = celeb.run_celeb(deps, runs_dir=runs_dir, run_id=f"{run_id}-celeb", progress=progress)
         except Exception as e:  # noqa: BLE001 — run_celeb 은 보통 던지지 않는다. 던지면 실패 한 줄만 남긴다
             now = datetime.now().isoformat(timespec="seconds")
-            fail = GenSummary(run_id=f"{run_id}-celeb", status="failed", kind=celeb.CELEB, started_at=now, finished_at=now,
-                              error=f"{type(e).__name__}: {e}"[:500])
+            c = GenSummary(run_id=f"{run_id}-celeb", status="failed", kind=celeb.CELEB, started_at=now, finished_at=now,
+                           error=f"{type(e).__name__}: {e}"[:500])
             auto_dir = Path(runs_dir) / "auto"
             auto_dir.mkdir(parents=True, exist_ok=True)
             with (auto_dir / "gen_runs.jsonl").open("a", encoding="utf-8") as f:
-                f.write(fail.model_dump_json() + "\n")
+                f.write(c.model_dump_json() + "\n")
+        if song is not None:
+            attach_celeb(song, c)
+    return song

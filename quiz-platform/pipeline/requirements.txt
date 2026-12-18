@@ -8,3 +8,6 @@ imageio>=2.34
 imageio-ffmpeg>=0.5
 google-api-python-client>=2.200
 google-auth-oauthlib>=1.2
+# 연예인 사진 퀴즈 생성(generate/celeb.py)·홍보 누끼: 이 PC venv 에 설치된 버전
+numpy>=2.5.5
+scipy>=1.18.1

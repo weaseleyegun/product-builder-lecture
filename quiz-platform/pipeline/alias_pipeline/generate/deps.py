@@ -72,16 +72,16 @@ class LocalGenDeps(LocalDeps):
         return self._img_client
 
     def _fetch(self, url: str, params: dict | None = None):
-        """429·5xx 는 3·6·9초 쉬고 다시(4번까지). 그 밖의 오류 응답은 예외."""
+        """429·5xx 는 5초 쉬고 한 번만 다시. 그 밖의 오류 응답은 바로 예외(연예인 퀴즈는 그 주제·사람만 건너뛴다)."""
         import time
         last = None
-        for attempt in range(4):
+        for attempt in range(2):
             r = self._image_client().get(url, params=params)
             if r.status_code == 200:
                 return r
             last = r.status_code
-            if r.status_code == 429 or r.status_code >= 500:
-                time.sleep(3 * (attempt + 1))
+            if (r.status_code == 429 or r.status_code >= 500) and attempt == 0:
+                time.sleep(5)
                 continue
             break
         raise RuntimeError(f"HTTP {last}: {url[:80]}")

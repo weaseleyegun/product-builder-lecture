@@ -141,10 +141,14 @@ def test_explanation_format_and_length():
             "page": "https://commons.wikimedia.org/wiki/File:EXO_Kai_%EC%B9%B4%EC%9D%B4.jpg"}
     assert explanation("엑소 카이", meta) == ("정답은 엑소 카이입니다. 이미지: SBS Radio, CC BY 3.0, commons (EXO Kai 카이.jpg) "
                                           "https://commons.wikimedia.org/wiki/File:EXO_Kai_%EC%B9%B4%EC%9D%B4.jpg")
-    long = explanation("엑소 카이", {**meta, "creator": "가" * 200, "file": "나" * 200})
-    assert long is not None and len(long) <= 300 and long.endswith(meta["page"])
+    # 작성자 이름은 절대 자르지 않는다: 길면 파일 이름을 줄이거나 빼고, 그래도 넘으면 None
+    long = explanation("엑소 카이", {**meta, "creator": "가" * 150, "file": "나" * 200})
+    assert long is not None and len(long) <= 300 and long.endswith(meta["page"]) and "가" * 150 in long
+    no_file = explanation("엑소 카이", {**meta, "creator": "가" * 180})
+    assert no_file == f"정답은 엑소 카이입니다. 이미지: {'가' * 180}, CC BY 3.0, commons {meta['page']}"
+    assert explanation("엑소 카이", {**meta, "creator": "가" * 250}) is None
     assert explanation("엑소 카이", {**meta, "page": "https://x/" + "a" * 290}) is None
-    assert "작자 미상" in explanation("엑소 카이", {**meta, "creator": ""})
+    assert explanation("엑소 카이", {**meta, "creator": ""}) is None   # 작자 미상으로 내지 않는다
 
 
 def _blob_mask(boxes, size=(200, 200)):
@@ -284,6 +288,7 @@ class FakeCelebDeps:
         self.statuses = statuses or {}
         self.valid = valid
         self.aliases: dict[str, list[str]] = {}
+        self.no_credit: set[str] = set()
         self.calls: list[tuple[str, object]] = []
         self.fetched: list[str] = []
         self.last_draft = None
@@ -321,7 +326,7 @@ class FakeCelebDeps:
                 "url": f"https://upload.wikimedia.org/{qid}.jpg",
                 "descriptionurl": f"https://commons.wikimedia.org/wiki/File:{qid}_photo.jpg",
                 "mime": p["mime"], "width": p["width"], "height": 500,
-                "extmetadata": {"LicenseShortName": {"value": p["license"]}, "Artist": {"value": f"<a href='x'>작가 {qid}</a>"}}}]}}}}
+                "extmetadata": {"LicenseShortName": {"value": p["license"]}, "Artist": {"value": "" if qid in self.no_credit else f"<a href='x'>작가 {qid}</a>"}}}]}}}}
         raise AssertionError(url)
 
     def get_bytes(self, url):
@@ -546,6 +551,117 @@ def test_human_edit_of_auto_published_celeb_quiz_turns_switch_off(tmp_path):
     cfg = load_config(tmp_path / "runs" / "auto" / "generate_config.json")
     assert publish_on(cfg, CELEB) is False
     assert s.published is False and d.cmds("submit")[0]["publish"] is False
+
+
+def test_empty_credit_skips_the_person(tmp_path):
+    d = FakeCelebDeps(tmp_path)
+    d.no_credit = {"Q100"}
+    s = crun(d, tmp_path)
+    assert s.status == "succeeded"
+    assert s.attempts[0]["skipped"]["no_credit"] == 1
+    assert not any(q["answer"].endswith("멤버100") for q in d.cmds("submit")[0]["draft"]["questions"])
+    assert all("작자 미상" not in q["explanation"] for q in d.cmds("submit")[0]["draft"]["questions"])
+
+
+def test_commons_meta_keeps_full_creator():
+    info = {"query": {"pages": {"1": {"title": "File:a.jpg", "imageinfo": [{"thumburl": "https://upload.wikimedia.org/a.jpg",
+            "mime": "image/jpeg", "descriptionurl": "https://commons.wikimedia.org/wiki/File:a.jpg",
+            "extmetadata": {"Artist": {"value": "<a href='u'>" + "긴이름" * 40 + "</a>"}, "LicenseShortName": {"value": "CC0"}}}]}}}}
+    assert celeb.commons_meta(info)["creator"] == "긴이름" * 40
+
+
+def test_network_error_in_one_topic_moves_to_the_next(tmp_path):
+    d = FakeCelebDeps(tmp_path)
+    real = d.get_json
+
+    def flaky(url, params):
+        if "query.wikidata.org" in url and "Q6581097" in params.get("query", ""):
+            raise RuntimeError("HTTP 503: wikidata")
+        return real(url, params)
+    d.get_json = flaky
+    s = crun(d, tmp_path)
+    assert s.status == "succeeded" and s.topic["key"] == "female_idol"
+    assert s.attempts[0]["stage_failed"] == "network" and "503" in s.attempts[0]["why"]
+
+
+def test_group_spelling_reuses_existing_korean_prefix():
+    spell = celeb.existing_group_spellings({"videos": [
+        {"video_id": "https://u/a.jpg", "quiz_title": "여자 아이돌 얼굴 블러 퀴즈", "answer": "블랙핑크 지수"},
+        {"video_id": "https://u/b.jpg", "quiz_title": "남자 아이돌 얼굴 블러 퀴즈", "answer": "엑소 카이"},
+        {"video_id": "https://u/c.jpg", "quiz_title": "남자 아이돌 얼굴 블러 퀴즈", "answer": "BTS 슈가"},   # 한글이 아니면 쓰지 않는다
+        {"video_id": "https://u/d.jpg", "quiz_title": "동물 사진 퀴즈", "answer": "북극 여우"}]})          # 사람 퀴즈만
+    rows = [row("Q1", "리사", 84, group="G1", gko="블랙핑크", glinks=200, gkw="BLACKPINK"),
+            row("Q2", "찬열", 58, group="G2", gko="EXO", glinks=150, gkw="엑소 (음악 그룹)"),
+            row("Q3", "정국", 70, group="G3", gko="방탄소년단", glinks=300, gkw="방탄소년단")]
+    got = {p.qid: p.answer for p in parse_people(rows, MALE, TODAY, spell)}
+    assert got == {"Q1": "블랙핑크 리사", "Q2": "엑소 찬열", "Q3": "방탄소년단 정국"}
+
+
+def test_run_daily_puts_the_celeb_result_where_the_discord_message_shows_it(tmp_path, monkeypatch):
+    def song(status, reason=None, error=None):
+        return lambda deps, **kw: gen_run.GenSummary(run_id="gen-1", status=status, reason=reason, error=error, kind="song_quiz",
+                                                    started_at=NOW.isoformat(), unpublished=["s1"])
+
+    def cel(**up):
+        base = dict(run_id="gen-1-celeb", status="succeeded", kind=CELEB, started_at=NOW.isoformat(), published=True,
+                    title="남자 아이돌 얼굴 블러 퀴즈 2탄 — 흐릿한 사진 속 멤버는 누구?", quiz_id="c9")
+        base.update(up)
+        return lambda deps, **kw: gen_run.GenSummary(**base)
+
+    # 노래 성공: '참고:' 로 보이는 error 에 한 줄
+    monkeypatch.setattr(gen_run, "run_generate", song("succeeded"))
+    monkeypatch.setattr(celeb, "run_celeb", cel(unpublished=["c1"], unpublish_failed=["c2"], switch_disabled="자동 공개 퀴즈 c3 가 as_is → rejected"))
+    s = gen_run.run_daily(object(), runs_dir=tmp_path, run_id="gen-1")
+    assert s.error == "📸 사진 퀴즈: 공개 남자 아이돌 얼굴 블러 퀴즈 2탄 — 흐릿한 사진 속 멤버는 누구? (c9)"
+    assert s.unpublished == ["s1", "c1"] and s.unpublish_failed == ["c2"] and "c3" in s.switch_disabled
+    # 노래 실패: 오류 뒤에 덧붙인다
+    monkeypatch.setattr(gen_run, "run_generate", song("failed", error="boom"))
+    monkeypatch.setattr(celeb, "run_celeb", cel(status="failed", reason="topics_failed", error="male_idol: people"))
+    s = gen_run.run_daily(object(), runs_dir=tmp_path, run_id="gen-1")
+    assert s.error.startswith("boom\n📸 사진 퀴즈 실패: 세 주제 모두 실패")
+    # 노래 건너뜀(대기열): 사유 칸에 노래 사유(한국어)와 함께
+    monkeypatch.setattr(gen_run, "run_generate", song("skipped", reason="pending_backlog"))
+    monkeypatch.setattr(celeb, "run_celeb", cel(status="skipped", reason="not_due", published=False))
+    s = gen_run.run_daily(object(), runs_dir=tmp_path, run_id="gen-1")
+    assert s.reason.startswith("검토 대기 초안이 5개라서 쉬었어요") and s.reason.endswith("📸 사진 퀴즈: 건너뜀(이틀에 한 번만 만들어요)")
+    # 노래가 오늘 이미 함 + 사진도 조용히 건너뜀 → 사유는 그대로(n8n 이 알림을 보내지 않는다)
+    monkeypatch.setattr(gen_run, "run_generate", song("skipped", reason="already_today"))
+    s = gen_run.run_daily(object(), runs_dir=tmp_path, run_id="gen-1")
+    assert s.reason == "already_today"
+    # 노래가 오늘 이미 함 + 사진은 공개 → 알림이 나가도록 사유에 담는다
+    monkeypatch.setattr(celeb, "run_celeb", cel())
+    s = gen_run.run_daily(object(), runs_dir=tmp_path, run_id="gen-1")
+    assert s.reason.startswith("오늘 이미 만들어서 쉬었어요") and "📸 사진 퀴즈: 공개" in s.reason
+
+
+def test_fetch_retries_once_on_429_or_5xx(tmp_path, monkeypatch):
+    from alias_pipeline.generate.deps import LocalGenDeps
+    import time as _time
+    monkeypatch.setattr(_time, "sleep", lambda s: None)
+
+    class R:
+        def __init__(self, code):
+            self.status_code = code
+
+    class C:
+        def __init__(self, codes):
+            self.codes, self.n = list(codes), 0
+
+        def get(self, url, params=None):
+            self.n += 1
+            return R(self.codes.pop(0))
+    d = LocalGenDeps(tmp_path, secrets=[])
+    d._img_client = C([503, 200])
+    assert d._fetch("https://x").status_code == 200 and d._img_client.n == 2
+    d._img_client = C([429, 429, 200])
+    with pytest.raises(RuntimeError, match="429"):
+        d._fetch("https://x")
+    assert d._img_client.n == 2
+
+
+def test_requirements_list_celeb_imports():
+    req = (Path(__file__).parents[1] / "requirements.txt").read_text(encoding="utf-8").lower()
+    assert "numpy" in req and "scipy" in req
 
 
 def test_exceptions_become_a_failed_log_line(tmp_path):
