@@ -55,7 +55,7 @@ class LocalGenDeps(LocalDeps):
             self._http = Http(cache_dir=CACHE_DIR)
         return self._http
 
-    def targets_path(self) -> Path:
+    def targets_file(self) -> Path:
         """별칭 실행이 내보낸 대상 파일. 없으면 한 번 내보낸다."""
         p = self.repo / "docs" / "private" / "alias_targets.json"
         if not p.exists():
