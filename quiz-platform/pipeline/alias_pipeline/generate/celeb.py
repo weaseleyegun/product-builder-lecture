@@ -134,9 +134,10 @@ def sparql(topic: CelebTopic) -> str:
   OPTIONAL {{ ?p wdt:P569 ?dob . }}
   OPTIONAL {{ ?p wdt:P570 ?dod . }}
   OPTIONAL {{ ?p wdt:P742 ?ps . }}
-  OPTIONAL {{ ?p rdfs:label ?pko . FILTER(LANG(?pko) = "ko") }}"""
+  OPTIONAL {{ ?p rdfs:label ?pko . FILTER(LANG(?pko) = "ko") }}
+  OPTIONAL {{ ?pa schema:about ?p ; schema:isPartOf <https://ko.wikipedia.org/> ; schema:name ?pkw . }}"""
     if topic.kind == "idol":
-        return f"""SELECT ?p ?links ?dob ?dod ?ps ?img ?pko ?g ?glinks ?gko ?gend WHERE {{
+        return f"""SELECT ?p ?links ?dob ?dod ?ps ?img ?pko ?pkw ?g ?glinks ?gko ?gkw ?gend WHERE {{
   ?g wdt:P136 wd:Q213665 .
   ?p p:P463 ?st . ?st ps:P463 ?g .
   ?p wdt:P31 wd:Q5 ; wdt:P21 wd:{topic.gender} ; wdt:P18 ?img ; wikibase:sitelinks ?links .
@@ -144,8 +145,9 @@ def sparql(topic: CelebTopic) -> str:
   ?g wikibase:sitelinks ?glinks .
   OPTIONAL {{ ?st pq:P582 ?gend . }}
   OPTIONAL {{ ?g rdfs:label ?gko . FILTER(LANG(?gko) = "ko") }}
+  OPTIONAL {{ ?ga schema:about ?g ; schema:isPartOf <https://ko.wikipedia.org/> ; schema:name ?gkw . }}
 }} ORDER BY DESC(?links)"""
-    return f"""SELECT ?p ?links ?dob ?dod ?ps ?img ?pko WHERE {{
+    return f"""SELECT ?p ?links ?dob ?dod ?ps ?img ?pko ?pkw WHERE {{
   ?p wdt:P106 wd:Q937857 ; wdt:P27 wd:Q884 ; wdt:P31 wd:Q5 ; wdt:P18 ?img ; wikibase:sitelinks ?links .
 {common}
 }} ORDER BY DESC(?links)"""
@@ -188,11 +190,15 @@ def parse_people(bindings: list[dict], topic: CelebTopic, today: date) -> list[P
     아이돌은 사이트링크가 가장 많은 그룹을 쓰고, 그 그룹의 한국어 이름이 없으면 뺀다. 사진은 파일 이름 순 첫 번째."""
     cutoff = _cutoff(today)
     by: dict[str, dict] = {}
+    group_kw: dict[str, str] = {}   # 그룹 QID → 한국어 위키백과 문서 제목(모든 행에서 모은다)
+    for r in bindings:
+        if (g := _val(r, "g")) and (kw := _val(r, "gkw")):
+            group_kw.setdefault(_qid(g), kw)
     for r in bindings:
         q = _qid(_val(r, "p"))
         if not q:
             continue
-        p = by.setdefault(q, {"links": 0, "dobs": set(), "imgs": set(), "ko": None, "groups": {}, "dead": False, "ps": set()})
+        p = by.setdefault(q, {"links": 0, "dobs": set(), "imgs": set(), "ko": None, "groups": {}, "dead": False, "ps": set(), "kw": None})
         if _val(r, "dod"):
             p["dead"] = True
         ps = r.get("ps") if isinstance(r.get("ps"), dict) else None
@@ -208,6 +214,8 @@ def parse_people(bindings: list[dict], topic: CelebTopic, today: date) -> list[P
             p["imgs"].add(unquote(img.rsplit("/", 1)[-1]).replace("_", " "))
         if ko := _val(r, "pko"):
             p["ko"] = ko
+        if kw := _val(r, "pkw"):
+            p["kw"] = kw
         if g := _val(r, "g"):
             gl = p["groups"].setdefault(_qid(g), {"links": 0, "ko": None, "ended": False})
             if _val(r, "gend"):
@@ -220,7 +228,8 @@ def parse_people(bindings: list[dict], topic: CelebTopic, today: date) -> list[P
     out = []
     for q, p in by.items():
         stage = sorted(x for x in p["ps"] if x)
-        label = stage[0] if stage else clean_label(p["ko"])   # 한국어 예명 → 한국어 이름
+        # 한국어 위키백과 문서 제목(예명을 쓴다: 'RM (음악가)' → 'RM') → 한국어 예명 → 한국어 이름
+        label = clean_label(p["kw"]) or (stage[0] if stage else clean_label(p["ko"]))
         if (p["dead"] or p["links"] < MIN_LINKS or not p["dobs"] or min(p["dobs"]) > cutoff or not label
                 or not p["imgs"]):
             continue
@@ -229,9 +238,9 @@ def parse_people(bindings: list[dict], topic: CelebTopic, today: date) -> list[P
             if not p["groups"]:
                 continue
             groups = {k: v for k, v in p["groups"].items() if not v["ended"]} or p["groups"]   # 끝난 그룹은 다른 그룹이 있으면 무시
-            _, g = min(groups.items(), key=lambda kv: (-kv[1]["links"], kv[0]))
+            gq, g = min(groups.items(), key=lambda kv: (-kv[1]["links"], kv[0]))
             if p["links"] < g["links"]:      # 본인이 그룹보다 유명하면(솔로 가수가 프로젝트 그룹에 든 경우) 이름만
-                group_label = clean_label(g["ko"])
+                group_label = clean_label(group_kw.get(gq)) or clean_label(g["ko"])   # 위키백과 제목 → 한국어 이름
                 if not group_label:
                     continue
         answer = f"{group_label} {label}" if group_label else label

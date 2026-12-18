@@ -25,7 +25,7 @@ def ent(q):
 
 
 def row(qid, ko, links, dob="1995-01-01T00:00:00Z", img=None, group=None, gko=None, glinks=None, dod=None, ps=None,
-        ps_lang=None, gend=None):
+        ps_lang=None, gend=None, pkw=None, gkw=None):
     r = {"p": ent(qid), "links": {"value": str(links)}, "img": {"value": f"http://commons.wikimedia.org/wiki/Special:FilePath/{img or qid + '%20photo.jpg'}"}}
     if dob:
         r["dob"] = {"value": dob}
@@ -37,6 +37,10 @@ def row(qid, ko, links, dob="1995-01-01T00:00:00Z", img=None, group=None, gko=No
         r["ps"] = {"value": ps, **({"xml:lang": ps_lang} if ps_lang else {})}
     if gend:
         r["gend"] = {"value": gend}
+    if pkw:
+        r["pkw"] = {"value": pkw}
+    if gkw:
+        r["gkw"] = {"value": gkw}
     if group:
         r["g"] = ent(group)
         r["glinks"] = {"value": str(glinks)}
@@ -85,6 +89,17 @@ def test_parse_people_prefers_korean_stage_name():
             row("Q3", "본명", 40, group="G2", gko="에스파", glinks=100, ps="윈터")]                 # 언어 없음이어도 한글이면 씀
     got = {p.qid: p.answer for p in parse_people(rows, FEMALE, TODAY)}
     assert got == {"Q1": "방탄소년단 김남준", "Q2": "에스파 카리나", "Q3": "에스파 윈터"}
+
+
+def test_parse_people_uses_korean_wikipedia_titles():
+    # 실제 사례: RM 의 위키데이터 한국어 이름은 본명 '김남준', 한국어 위키백과 문서 제목은 'RM (음악가)'
+    rows = [row("Q20514446", "김남준", 57, group="Q13580495", gko="방탄소년단", glinks=200, ps="RM",
+                pkw="RM (음악가)", gkw="방탄소년단"),
+            row("Q2", "카이 (가수)", 40, group="G2", gko="EXO", glinks=90, gkw="엑소 (음악 그룹)"),   # 그룹도 위키백과 제목
+            row("Q3", "라벨만", 30, group="G2", gko="EXO", glinks=90)]                              # 문서 없으면 한국어 이름
+    got = {p.qid: p.answer for p in parse_people(rows, MALE, TODAY)}
+    assert got == {"Q20514446": "방탄소년단 RM", "Q2": "엑소 카이", "Q3": "엑소 라벨만"}
+    assert "schema:about" in celeb.sparql(MALE) and "ko.wikipedia.org" in celeb.sparql(FOOT)
 
 
 def test_parse_people_soloist_gets_name_only_and_ended_groups_are_ignored():
