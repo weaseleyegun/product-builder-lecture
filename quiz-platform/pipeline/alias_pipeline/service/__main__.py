@@ -20,6 +20,20 @@ def build_promoter(repo, runs_dir, *, log=print):
     return promoter
 
 
+def build_generator(gen_deps, runs_dir):
+    """POST /generate 가 부르는 생성기: (run_id, kind, force, progress) -> GenSummary.
+    song_quiz(n8n 매일 호출)는 노래 퀴즈 다음에 연예인 사진 퀴즈까지(run_daily), celeb_photo_quiz 는 연예인 사진만."""
+    from ..generate import celeb
+    from ..generate import run as gen_run
+
+    def generator(run_id, kind, force, progress):
+        if kind == celeb.CELEB:
+            return celeb.run_celeb(gen_deps, runs_dir=runs_dir, run_id=run_id, force=force, progress=progress)
+        return gen_run.run_daily(gen_deps, runs_dir=runs_dir, run_id=run_id, force=force, progress=progress)
+
+    return generator
+
+
 def main() -> int:
     from ..config import OLLAMA_URL, REPO, RUNS_DIR
     from ..auto.deps import LocalDeps, read_dev_vars
@@ -52,12 +66,9 @@ def main() -> int:
         return run_auto(LocalDeps(REPO, log=print), runs_dir=RUNS_DIR, run_id=run_id, max_songs=max_songs, progress=progress)
 
     from ..generate.deps import LocalGenDeps
-    from ..generate.run import run_generate
 
     gen_deps = LocalGenDeps(REPO, log=print)
-
-    def generator(run_id, kind, force, progress):
-        return run_generate(gen_deps, runs_dir=RUNS_DIR, run_id=run_id, kind=kind, force=force, progress=progress)
+    generator = build_generator(gen_deps, RUNS_DIR)
 
     app = create_app(token=token, runner=runner, runs_dir=RUNS_DIR, ollama_ok=ollama_ok,
                      ollama_wait=OLLAMA_WAIT_S, generator=generator, promoter=build_promoter(REPO, RUNS_DIR, log=print), scrub=gen_deps.scrub)

@@ -241,6 +241,56 @@ cd pipeline
 - 편마다 렌더 시간을 출력한다. 목표: A 180초 이하, B 120초 이하. `--date` 로 테마·문구를 고정할 수 있다.
 - 저장 폴더는 `docs/private/promo/samples/` 처럼 git 에 올라가지 않는 곳을 쓴다.
 
+## 연예인 사진 퀴즈 자동 생성 (바로 공개)
+
+쇼츠의 연예인 사진 주제 소재를 늘리려고, 매일 생성 실행(서비스 `POST /generate`, n8n 매일 호출) 안에서 **노래 퀴즈 다음에** 연예인 사진 퀴즈(`celeb_photo_quiz`)를 만든다. 운영자 결정(2026-12-18)으로 기계 검사를 모두 통과하면 초안 검수 없이 **바로 공개**한다. n8n 워크플로는 바꾸지 않았다.
+
+- **주기**: 이틀에 최대 1개. 최근 48시간 안에 성공한 연예인 사진 퀴즈가 있으면 `not_due` 로 건너뛴다.
+- **주제 순서**: 남자 아이돌 → 여자 아이돌 → 축구 스타(한국 국적) → 다시 처음. 마지막으로 만든 퀴즈 주제의 다음부터라 빠진 날이 있어도 밀리지 않는다. 10명을 못 채운 주제는 건너뛰고 다음 주제를 시도한다.
+- **인물**: 위키데이터에서 사이트링크 25개 이상, 대표 사진(P18)이 있고, 만 19세 이상(생일 없는 사람 제외)인 사람을 사이트링크 많은 순으로 본다. 아이돌은 장르가 K-pop 인 그룹의 멤버(여러 그룹이면 사이트링크가 가장 많은 그룹), 축구는 직업 축구 선수 + 대한민국 국적. 한국어 이름이 없는 사람은 뺀다. 사진은 **위키데이터가 그 사람에게 연결한 P18 사진만** 쓴다(검색으로 고르지 않는다).
+- **다시 안 쓰기**: 이미 쓴 인물(위키데이터 QID, `generate_state.json`)과, 공개된 이미지 퀴즈에 정답으로 이미 있는 사람(정답 전체, 또는 사람 사진 퀴즈 정답의 마지막 낱말이 이름·위키데이터 별칭과 같음. 예: 기존 `BTS RM` ↔ 위키데이터 `김남준`의 별칭 RM)은 뺀다.
+- **사진 검사**(하나라도 걸리면 그 사람만 건너뛴다): 커먼즈 라이선스가 CC0·퍼블릭 도메인·CC BY·CC BY-SA(NC·ND 제외, `collect_images.mjs` 와 같은 규칙), jpeg/png, 약 960px 썸네일, 다시 저장해 1MB 이하, 짧은 변 300px 이상, 사람 누끼 모델(birefnet-lite·u2net_human_seg·isnet-general-use 중 점수 최고)이 흰 면적 5~85% 의 **한 사람**만 찾음(떨어진 큰 덩어리가 둘 이상이면 단체 사진으로 보고 뺀다). 사람 누끼 모델이 하나도 없으면 검사 없이 올리지 않고 `no_person_model` 로 건너뛴다.
+- **퀴즈**: 10문제, 정답은 아이돌 `<그룹 한국어 이름> <이름>`(예: `에스파 카리나`), 축구는 이름. 오답 보기는 같은 퀴즈의 다른 정답 3개. 제목 예 `남자 아이돌 얼굴 블러 퀴즈 2탄 — 흐릿한 사진 속 멤버는 누구?`(번호는 같은 주제 기존 퀴즈 다음 번호, 공개 방식은 블러·모자이크 번갈아). 설명은 사실만 적은 틀 문장(푸는 법·점수·사진 출처) + 이번 사진의 그룹·라이선스 장수. 해설은 기존 형식 `정답은 … 이미지: 작성자, 라이선스, commons (파일 이름) 커먼즈 주소`. Worker 검사(`validateQuizDraft`)를 먼저 통과해야 이미지를 올린다.
+- **올리기**: 이미지를 `build_image_quiz.mjs` 와 같은 저장소(ugc-images/관리자 폴더)에 올리고, 노래 퀴즈와 같은 제출 경로(`gen_song_quiz.mjs submit`, publish=true)로 낸다.
+- **기록**: `auto/gen_runs.jsonl` 에 `kind: celeb_photo_quiz` 로 따로 한 줄(실행 id 는 노래 실행 id 뒤에 `-celeb`). 노래 퀴즈 결과와 서로 영향을 주지 않는다. 실행 폴더 `docs/private/alias-runs/gen-…-celeb/<주제 번호>/attempt.json` 에 인물마다 통과·건너뜀 이유가 남는다.
+
+**건너뛰기·실패 이유**
+
+| reason | 뜻 |
+|---|---|
+| `not_due` | 48시간 안에 이미 만들었다 |
+| `disabled` | 생성 스위치를 껐다(아래) |
+| `no_person_model` | 사람 누끼 모델 파일이 없다. 모델을 받아 두면 다음 실행부터 돈다 |
+| `pending_backlog` / `queue_full` | 검수 대기 초안이 많다(스위치를 꺼서 초안으로만 낼 때) |
+| `topics_failed` | 세 주제 모두 10명을 못 채웠거나 검사·제출에 실패. `error` 에 주제별 이유 |
+
+**끄는 법** — `docs/private/alias-runs/auto/generate_config.json` 을 고친다(서비스 재시작 불필요, 다음 실행부터 반영).
+
+```json
+{"auto_publish": {"song_quiz": false, "celeb_photo_quiz": false}}
+```
+
+- `auto_publish.celeb_photo_quiz: false` → 계속 만들되 **초안으로만** 올린다(대시보드에서 검수 후 공개). 값이 없으면 켜짐(바로 공개)이다.
+- `"enabled": {"celeb_photo_quiz": false}` 를 넣으면 아예 만들지 않는다(`disabled`).
+- 자동 공개한 연예인 퀴즈를 사람이 대시보드에서 고치거나 내리면, 다음 실행이 `auto_publish.celeb_photo_quiz` 를 자동으로 false 로 바꾸고 알림 요약의 `switch_disabled` 에 이유를 적는다. 다시 켜려면 위 파일에서 true 로 바꾸거나 키를 지운다.
+- 점검(audit)에서 의심이 열린 문제가 있는 자동 공개 퀴즈는 노래 퀴즈와 같은 안전망이 내린다(이미지 문제는 지금 점검 대상이 아니라 사람이 의심을 기록했을 때만 해당).
+
+**하나 내리기** — 대시보드에서 비공개로 하거나, `pipeline` 폴더에서:
+
+```powershell
+python -m alias_pipeline.generate unpublish <퀴즈 id>     # 퀴즈 id 는 gen_runs.jsonl 의 quiz_id
+```
+
+**수동 실행·시험 실행**
+
+```powershell
+python -m alias_pipeline.generate celeb            # 한 번(48시간 규칙 적용). 통과하면 바로 공개
+python -m alias_pipeline.generate celeb --force    # 48시간 규칙 무시
+python -m alias_pipeline.generate celeb --dry --topic male_idol --out <폴더> [--targets ..\docs\private\alias_targets.json]
+```
+
+`--dry` 는 실제 위키데이터·커먼즈·누끼 모델로 초안까지만 만들고 **올리기·제출·기록 쓰기를 하지 않는다**. `<폴더>` 에 `draft.json`(이미지 주소는 커먼즈 썸네일), `images/`, `contact_sheet.png`(10장 + 정답·라이선스), `report.json`(인물마다 통과·건너뜀 이유)을 쓴다. 주제는 `male_idol`, `female_idol`, `football`.
+
 ## 운영자가 고칠 수 있는 파일
 
 | 파일 | 내용 |

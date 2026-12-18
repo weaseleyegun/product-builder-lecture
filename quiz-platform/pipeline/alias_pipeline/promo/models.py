@@ -179,6 +179,22 @@ def load_cutter(root: str | Path | None = None) -> ModelCutter | None:
     return ModelCutter(model_dir(root))
 
 
+def people_model_present(root: str | Path | None = None) -> bool:
+    """사람 후보 모델(CANDIDATES['people']) 파일이 하나라도 이 PC 에 있는지. 내려받지 않는다."""
+    if not _importable("onnxruntime"):
+        return False
+    for name in CANDIDATES["people"]:
+        try:
+            if name == BIREFNET:
+                if (model_dir(root) / BIREFNET_FILE).exists():
+                    return True
+            elif _importable("rembg") and _rembg_file(name) is not None:
+                return True
+        except Exception:  # noqa: BLE001
+            continue
+    return False
+
+
 def load_depth(root: str | Path | None = None) -> DepthFn | None:
     """Depth Anything V2 small 깊이 함수. 파일이나 onnxruntime 이 없으면 None."""
     path = model_dir(root) / DEPTH_FILE

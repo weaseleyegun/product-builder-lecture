@@ -5,10 +5,12 @@
 //   submit    {draft,publish} → {status:'created'|'duplicate'|'queue_full'|'error',id?,http}
 //   status    [id] → [{id,found,status,hidden_reason,questions}]
 //   unpublish {id,reason} → {ok,http}
+//   upload    {files:[절대 경로]} → {urls}   연예인 사진 퀴즈 이미지를 build_image_quiz.mjs 와 같은 방식(ugc-images/<관리자 id>/)으로 올린다
+//   validate  {draft,existingDescriptions?} → {ok,errors}   Worker 와 같은 검사만(네트워크 없음)
 import dotenv from 'dotenv';
 import { createClient } from '@supabase/supabase-js';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { readFileSync, writeFileSync, statSync } from 'node:fs';
+import { dirname, join, extname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildSongDraft } from './lib/song_draft.mjs';
 import { classify } from './lib/answer_audit.mjs';
@@ -66,12 +68,44 @@ export function assembleCmd(input) {
     return { draft, valid: errors.length === 0, errors };
 }
 
-export async function adminLogin() {
+async function adminSession() {
     dotenv.config({ path: join(root, '.dev.vars'), quiet: true });
     const { SUPABASE_URL, SUPABASE_ANON_KEY, ADMIN_EMAIL, ADMIN_PASSWORD } = process.env;
-    const { data, error } = await createClient(SUPABASE_URL, SUPABASE_ANON_KEY).auth.signInWithPassword({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD });
+    const { data, error } = await createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false } }).auth.signInWithPassword({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD });
     if (error || !data || !data.session) throw new Error('관리자 로그인 실패');
-    return data.session.access_token;
+    return { token: data.session.access_token, uid: data.user.id, supabaseUrl: SUPABASE_URL, anonKey: SUPABASE_ANON_KEY };
+}
+
+export async function adminLogin() {
+    return (await adminSession()).token;
+}
+
+const MIME = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png' };
+
+// 이미지 올리기: build_image_quiz.mjs 와 같은 저장소 경로·헤더. 하나라도 실패하면 멈춘다(제출하지 않게).
+export async function uploadCmd({ files }, { token, uid, supabaseUrl, anonKey, fetchImpl = fetch }) {
+    for (const p of files) {
+        if (!MIME[extname(p).toLowerCase()]) throw new Error(`jpeg/png만 가능: ${p}`);
+        if (statSync(p).size > 1024 * 1024) throw new Error(`1MB 초과: ${p}`);
+    }
+    const urls = [];
+    for (const [i, p] of files.entries()) {
+        const ext = extname(p).toLowerCase();
+        const name = `${uid}/${Date.now().toString(36)}-${i}-${Math.random().toString(36).slice(2, 8)}${ext}`;
+        const res = await fetchImpl(`${supabaseUrl}/storage/v1/object/ugc-images/${name}`, {
+            method: 'POST',
+            headers: { apikey: anonKey, Authorization: `Bearer ${token}`, 'Content-Type': MIME[ext], 'x-upsert': 'false' },
+            body: readFileSync(p),
+        });
+        if (!res.ok) throw new Error(`업로드 실패 ${i + 1}: HTTP ${res.status}`);
+        urls.push(`${supabaseUrl}/storage/v1/object/public/ugc-images/${name}`);
+    }
+    return { urls };
+}
+
+export function validateCmd({ draft, existingDescriptions = [] }) {
+    const r = validateQuizDraft(draft, { existingTitles: [], existingDescriptions });
+    return { ok: r.ok, errors: r.errors };
 }
 
 const authHeaders = (token) => ({ Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' });
@@ -114,11 +148,13 @@ export async function unpublishCmd({ id, reason }, { token, fetchImpl = fetch, a
 
 export async function main(argv) {
     const [cmd, inPath, outPath] = argv;
-    if (!['resolve', 'assemble', 'submit', 'status', 'unpublish'].includes(cmd) || !inPath || !outPath) throw new Error('사용: gen_song_quiz.mjs <resolve|assemble|submit|status|unpublish> <in.json> <out.json>');
+    if (!['resolve', 'assemble', 'submit', 'status', 'unpublish', 'upload', 'validate'].includes(cmd) || !inPath || !outPath) throw new Error('사용: gen_song_quiz.mjs <resolve|assemble|submit|status|unpublish|upload|validate> <in.json> <out.json>');
     const input = JSON.parse(readFileSync(inPath, 'utf8'));
     let out;
     if (cmd === 'resolve') { try { out = await resolveCmd(input); } finally { saveCache(); } }
     else if (cmd === 'assemble') out = assembleCmd(input);
+    else if (cmd === 'validate') out = validateCmd(input);
+    else if (cmd === 'upload') out = await uploadCmd(input, await adminSession());
     else {
         const ctx = { token: await adminLogin() };
         out = cmd === 'submit' ? await submitCmd(input, ctx) : cmd === 'status' ? await statusCmd(input, ctx) : await unpublishCmd(input, ctx);

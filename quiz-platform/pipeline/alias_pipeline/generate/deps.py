@@ -13,7 +13,10 @@ from ..auto.deps import LocalDeps, read_dev_vars
 from ..config import CACHE_DIR, DEFAULT_MODEL, GEN_GEMINI_MODELS, OLLAMA_URL, REPO
 
 CLI = "scripts/gen_song_quiz.mjs"
-TIMEOUTS = {"resolve": 1800, "assemble": 120, "submit": 300, "status": 600, "unpublish": 120, "export": 600}
+TIMEOUTS = {"resolve": 1800, "assemble": 120, "submit": 300, "status": 600, "unpublish": 120, "export": 600,
+            "upload": 600, "validate": 120}
+# 위키데이터·커먼즈용 클라이언트 이름. 위키미디어 로봇 정책상 연락처(사이트 주소)가 없으면 403 이다. 이메일은 넣지 않는다
+IMAGE_UA = "QuizRankImageCuration/1.0 (https://quiz-rank.com)"
 
 
 def gemini_key(repo: Path) -> str:
@@ -61,6 +64,44 @@ class LocalGenDeps(LocalDeps):
         if not p.exists():
             self._node("export", ["scripts/alias_targets.mjs"], timeout=TIMEOUTS["export"])
         return p
+
+    def _image_client(self):
+        if getattr(self, "_img_client", None) is None:
+            import httpx
+            self._img_client = httpx.Client(headers={"User-Agent": IMAGE_UA}, timeout=60.0, follow_redirects=True)
+        return self._img_client
+
+    def _fetch(self, url: str, params: dict | None = None):
+        """429·5xx 는 3·6·9초 쉬고 다시(4번까지). 그 밖의 오류 응답은 예외."""
+        import time
+        last = None
+        for attempt in range(4):
+            r = self._image_client().get(url, params=params)
+            if r.status_code == 200:
+                return r
+            last = r.status_code
+            if r.status_code == 429 or r.status_code >= 500:
+                time.sleep(3 * (attempt + 1))
+                continue
+            break
+        raise RuntimeError(f"HTTP {last}: {url[:80]}")
+
+    def get_json(self, url: str, params: dict) -> Any:
+        """연예인 사진 퀴즈: 위키데이터 SPARQL·커먼즈 API(키 없음)."""
+        return self._fetch(url, params).json()
+
+    def get_bytes(self, url: str) -> bytes:
+        return self._fetch(url).content
+
+    def person_cutter(self):
+        """연예인 사진 검사용 사람 누끼 함수. 사람 후보 모델(promo.models CANDIDATES['people']) 파일이 하나도 없으면 None.
+        모델 폴더는 PROMO_MODEL_DIR(환경변수 → .dev.vars, 기본 ~/.quizrank-models). 절대 내려받지 않는다."""
+        try:
+            from ..promo.models import load_cutter, people_model_present
+            root = os.environ.get("PROMO_MODEL_DIR") or read_dev_vars(self.repo / ".dev.vars").get("PROMO_MODEL_DIR")
+            return load_cutter(root) if people_model_present(root) else None
+        except Exception:  # noqa: BLE001
+            return None
 
     def node(self, cmd: str, payload: Any, out_dir: Path, *, cli: str = CLI) -> Any:
         """`node <cli> <cmd> <in.json> <out.json>`. cli 기본값은 생성 CLI(홍보는 scripts/promo_pool.mjs 를 넘긴다)."""

@@ -18,8 +18,8 @@ from ..text import norm
 from .describe import write_description_ex
 from .evidence import check_song
 from .songlist import propose_songs
-from .state import (GenEntry, classify_outcome, disable, load_config, load_state, pending_count, save_state,
-                    streak)
+from .state import (GenEntry, GenState, classify_outcome, disable, load_config, load_state, pending_count,
+                    publish_on, save_state, streak)
 from .templates import Topic, load_existing, overlaps, pick_topics
 from .trends import fetch_trends
 
@@ -221,6 +221,52 @@ def _machine_verdict(built: dict) -> tuple[bool, list[str]]:
     return not why, why
 
 
+def sync_and_safety(deps, auto_dir: Path, run_dir: Path, kind: str, s: GenSummary,
+                    step: Callable[[str], None] = lambda n: None) -> GenState:
+    """생성 실행 앞부분(노래·연예인 사진 퀴즈 공통). 기록을 읽어 돌려준다.
+
+    1. 동기화: 모든 생성 퀴즈의 현재 상태로 사람 결과를 다시 가린다(as_is 였던 것도 나중에 고치거나 내릴 수 있다).
+       자동 공개한 퀴즈를 사람이 고치거나 내리면 그 종류의 자동 공개 스위치를 끈다.
+    2. 안전망: 스위치 상태와 상관없이, 이 종류(kind)로 자동 공개한 퀴즈 중 점검 의심이 열린 문제가 있는 것을 내린다."""
+    state_path, config_path = auto_dir / "generate_state.json", auto_dir / "generate_config.json"
+    step("sync")
+    state = load_state(state_path)
+    rows: dict[str, dict] = {}
+    if state.entries:
+        rows = {r["id"]: r for r in deps.node("status", [e.quiz_id for e in state.entries], run_dir / "sync")}
+    for e in state.entries:
+        row = rows.get(e.quiz_id)
+        if row is None:
+            continue
+        if not e.snapshot and row.get("found") and row.get("status") == "draft":
+            e.snapshot = list(row.get("questions") or [])   # 생성 때 스냅샷을 못 읽었으면 아직 손대지 않은 초안에서 채운다
+        new = classify_outcome(e, row)
+        if new != e.outcome:
+            old, e.outcome, e.outcome_at = e.outcome, new, deps.now().isoformat(timespec="seconds")
+            bad = ("edited", "rejected")
+            if (e.auto_published and new in bad and old not in bad
+                    and publish_on(load_config(config_path), e.kind)):
+                reason = f"자동 공개 퀴즈 {e.quiz_id} 가 {old} → {new}"
+                disable(config_path, e.kind, reason)
+                s.switch_disabled = reason
+    save_state(state_path, state)
+
+    step("safety")
+    audit = load_audit_state(auto_dir / "audit_state.json")
+    open_ids = {qid for qid, r in audit.items() if r.get("verdict") in SUSPECT}
+    for e in state.entries:
+        row = rows.get(e.quiz_id) or {}
+        if e.kind != kind or not e.auto_published or row.get("status") != "published":
+            continue
+        if {str(q.get("id")) for q in row.get("questions") or []} & open_ids:
+            try:
+                ok = bool(deps.node("unpublish", {"id": e.quiz_id, "reason": "audit"}, run_dir / "safety").get("ok"))
+            except Exception:  # noqa: BLE001 — 하나를 못 내려도 실행은 계속하고 unpublish_failed 로 알린다
+                ok = False
+            (s.unpublished if ok else s.unpublish_failed).append(e.quiz_id)
+    return state
+
+
 def run_generate(deps: GenDeps, *, runs_dir: Path, run_id: str, kind: str = "song_quiz", force: bool = False,
                  progress: Callable[[str], None] = lambda s: None) -> GenSummary:
     runs_dir = Path(runs_dir)
@@ -237,43 +283,7 @@ def run_generate(deps: GenDeps, *, runs_dir: Path, run_id: str, kind: str = "son
 
     state = None
     try:
-        # 1. 동기화: 모든 P5 퀴즈의 현재 상태로 사람 결과를 다시 가린다(as_is 였던 것도 나중에 고치거나 내릴 수 있다).
-        step("sync")
-        state = load_state(state_path)
-        rows: dict[str, dict] = {}
-        if state.entries:
-            rows = {r["id"]: r for r in deps.node("status", [e.quiz_id for e in state.entries], run_dir / "sync")}
-        for e in state.entries:
-            row = rows.get(e.quiz_id)
-            if row is None:
-                continue
-            if not e.snapshot and row.get("found") and row.get("status") == "draft":
-                e.snapshot = list(row.get("questions") or [])   # 생성 때 스냅샷을 못 읽었으면 아직 손대지 않은 초안에서 채운다
-            new = classify_outcome(e, row)
-            if new != e.outcome:
-                old, e.outcome, e.outcome_at = e.outcome, new, deps.now().isoformat(timespec="seconds")
-                bad = ("edited", "rejected")
-                if (e.auto_published and new in bad and old not in bad
-                        and load_config(config_path).get("auto_publish", {}).get(e.kind) is True):
-                    reason = f"자동 공개 퀴즈 {e.quiz_id} 가 {old} → {new}"
-                    disable(config_path, e.kind, reason)
-                    s.switch_disabled = reason
-        save_state(state_path, state)
-
-        # 2. 안전망: 스위치 상태와 상관없이, 자동 공개한 퀴즈 중 점검 의심이 열린 문제가 있는 것을 내린다.
-        step("safety")
-        audit = load_audit_state(auto_dir / "audit_state.json")
-        open_ids = {qid for qid, r in audit.items() if r.get("verdict") in SUSPECT}
-        for e in state.entries:
-            row = rows.get(e.quiz_id) or {}
-            if e.kind != kind or not e.auto_published or row.get("status") != "published":
-                continue
-            if {str(q.get("id")) for q in row.get("questions") or []} & open_ids:
-                try:
-                    ok = bool(deps.node("unpublish", {"id": e.quiz_id, "reason": "audit"}, run_dir / "safety").get("ok"))
-                except Exception:  # noqa: BLE001 — 하나를 못 내려도 실행은 계속하고 unpublish_failed 로 알린다
-                    ok = False
-                (s.unpublished if ok else s.unpublish_failed).append(e.quiz_id)
+        state = sync_and_safety(deps, auto_dir, run_dir, kind, s, step)
 
         # 3. 건너뛰기
         step("skip")
@@ -317,7 +327,7 @@ def run_generate(deps: GenDeps, *, runs_dir: Path, run_id: str, kind: str = "son
 
             # 6. 올리기: 대기열 가득은 그날 건너뛰기, 중복·오류는 다음 주제로
             step("submit")
-            publish = load_config(config_path).get("auto_publish", {}).get(kind) is True and machine_ok
+            publish = publish_on(load_config(config_path), kind) and machine_ok
             res = deps.node("submit", {"draft": built["draft"], "publish": publish}, run_dir / str(i))
             if res.get("status") == "queue_full":
                 raise _Skip("skipped", "queue_full")
@@ -364,3 +374,24 @@ def run_generate(deps: GenDeps, *, runs_dir: Path, run_id: str, kind: str = "son
     with log_path.open("a", encoding="utf-8") as f:
         f.write(s.model_dump_json() + "\n")
     return s
+
+
+def run_daily(deps, *, runs_dir: Path, run_id: str, force: bool = False,
+              progress: Callable[[str], None] = lambda s: None) -> GenSummary:
+    """매일 생성 한 번(POST /generate kind=song_quiz): 노래 퀴즈 → 연예인 사진 퀴즈. 둘은 서로 독립이다.
+    돌려주는 값은 노래 퀴즈 결과 그대로이고(n8n 알림이 보던 것), 연예인 사진 퀴즈는 run_id 뒤에 -celeb 을 붙여
+    gen_runs.jsonl 에 kind=celeb_photo_quiz 로 따로 한 줄 남긴다. 노래 쪽이 예외를 던져도 연예인 쪽은 돈다."""
+    from . import celeb
+    try:
+        return run_generate(deps, runs_dir=runs_dir, run_id=run_id, kind="song_quiz", force=force, progress=progress)
+    finally:
+        try:
+            celeb.run_celeb(deps, runs_dir=runs_dir, run_id=f"{run_id}-celeb", progress=progress)
+        except Exception as e:  # noqa: BLE001 — run_celeb 은 보통 던지지 않는다. 던지면 실패 한 줄만 남긴다
+            now = datetime.now().isoformat(timespec="seconds")
+            fail = GenSummary(run_id=f"{run_id}-celeb", status="failed", kind=celeb.CELEB, started_at=now, finished_at=now,
+                              error=f"{type(e).__name__}: {e}"[:500])
+            auto_dir = Path(runs_dir) / "auto"
+            auto_dir.mkdir(parents=True, exist_ok=True)
+            with (auto_dir / "gen_runs.jsonl").open("a", encoding="utf-8") as f:
+                f.write(fail.model_dump_json() + "\n")
