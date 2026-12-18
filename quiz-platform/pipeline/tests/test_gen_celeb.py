@@ -24,12 +24,19 @@ def ent(q):
     return {"value": f"http://www.wikidata.org/entity/{q}"}
 
 
-def row(qid, ko, links, dob="1995-01-01T00:00:00Z", img=None, group=None, gko=None, glinks=None):
+def row(qid, ko, links, dob="1995-01-01T00:00:00Z", img=None, group=None, gko=None, glinks=None, dod=None, ps=None,
+        ps_lang=None, gend=None):
     r = {"p": ent(qid), "links": {"value": str(links)}, "img": {"value": f"http://commons.wikimedia.org/wiki/Special:FilePath/{img or qid + '%20photo.jpg'}"}}
     if dob:
         r["dob"] = {"value": dob}
     if ko is not None:
         r["pko"] = {"value": ko}
+    if dod:
+        r["dod"] = {"value": dod}
+    if ps:
+        r["ps"] = {"value": ps, **({"xml:lang": ps_lang} if ps_lang else {})}
+    if gend:
+        r["gend"] = {"value": gend}
     if group:
         r["g"] = ent(group)
         r["glinks"] = {"value": str(glinks)}
@@ -51,7 +58,7 @@ def test_parse_people_groups_rows_and_applies_rules():
     rows = [
         row("Q1", "카이 (가수)", 60, group="G1", gko="엑소", glinks=90),
         row("Q1", "카이 (가수)", 60, group="G2", gko="슈퍼엠", glinks=40),        # 여러 그룹이면 사이트링크가 많은 그룹
-        row("Q2", "태민", 80, group="G3", gko="샤이니", glinks=70),
+        row("Q2", "태민", 80, group="G3", gko="샤이니", glinks=85),
         row("Q3", "어린이", 90, dob="2010-01-01T00:00:00Z", group="G3", gko="샤이니", glinks=70),   # 19살 미만
         row("Q4", "생일없음", 90, dob=None, group="G3", gko="샤이니", glinks=70),
         row("Q5", None, 90, group="G3", gko="샤이니", glinks=70),               # 한국어 이름 없음
@@ -63,6 +70,30 @@ def test_parse_people_groups_rows_and_applies_rules():
     assert people[1].answer == "엑소 카이"
     assert people[0].answer == "샤이니 태민"
     assert people[1].image == "Q1 photo.jpg"
+
+
+def test_parse_people_excludes_deceased():
+    rows = [row("Q1", "종현", 50, group="G1", gko="샤이니", glinks=90, dod="2017-12-18T00:00:00Z"),
+            row("Q2", "태민", 49, group="G1", gko="샤이니", glinks=90)]
+    assert [p.qid for p in parse_people(rows, MALE, TODAY)] == ["Q2"]
+    assert parse_people([row("Q3", "유상철", 60, dod="2021-06-07T00:00:00Z")], FOOT, TODAY) == []
+
+
+def test_parse_people_prefers_korean_stage_name():
+    rows = [row("Q1", "김남준", 57, group="G1", gko="방탄소년단", glinks=200, ps="RM"),            # 로마자 예명은 안 씀
+            row("Q2", "유지민", 50, group="G2", gko="에스파", glinks=100, ps="카리나", ps_lang="ko"),
+            row("Q3", "본명", 40, group="G2", gko="에스파", glinks=100, ps="윈터")]                 # 언어 없음이어도 한글이면 씀
+    got = {p.qid: p.answer for p in parse_people(rows, FEMALE, TODAY)}
+    assert got == {"Q1": "방탄소년단 김남준", "Q2": "에스파 카리나", "Q3": "에스파 윈터"}
+
+
+def test_parse_people_soloist_gets_name_only_and_ended_groups_are_ignored():
+    rows = [row("Q1", "보아", 56, group="G1", gko="GOT the Beat", glinks=30),           # 본인 링크 ≥ 그룹 링크 → 이름만
+            row("Q2", "카이", 40, group="G2", gko="엑소", glinks=90),
+            row("Q2", "카이", 40, group="G3", gko="엑소케이", glinks=95, gend="2014-01-01T00:00:00Z"),   # 끝난 그룹은 다른 그룹이 있으면 무시
+            row("Q4", "멤버", 30, group="G4", gko="해체그룹", glinks=60, gend="2020-01-01T00:00:00Z")]   # 끝난 그룹뿐이면 그 그룹
+    got = {p.qid: p.answer for p in parse_people(rows, MALE, TODAY)}
+    assert got == {"Q1": "보아", "Q2": "엑소 카이", "Q4": "해체그룹 멤버"}
 
 
 def test_parse_people_exactly_nineteen_years_is_allowed_and_football_has_no_group():
@@ -109,10 +140,34 @@ def _blob_mask(boxes, size=(200, 200)):
     return m
 
 
+FIX = Path(__file__).parent / "fixtures" / "celeb_masks"
+
+
+def _fixture(name):
+    return Image.open(FIX / name).convert("L")
+
+
+def test_photo_shape_rejects_real_bad_masks_and_keeps_good_ones():
+    # 첫 시험 실행의 실제 누끼(1/4 크기로 저장): 정대세(두 선수가 겹침), 이정수(멀리서 찍은 전신)
+    assert celeb.shape_problem(_fixture("football-07-jong-tae-se.png")) == "small_face"
+    assert celeb.shape_problem(_fixture("football-05-lee-jung-soo.png")) == "small_face"
+    for good in ("football-01-park-ji-sung.png", "football-06-hwang-in-beom.png", "male_idol-01-jung-kook.png",
+                 "female_idol-01-lisa.png"):
+        assert one_main_person(_fixture(good)), good
+
+
+def test_head_width_rule_on_synthetic_masks():
+    big = _blob_mask([(60, 10, 140, 90), (30, 80, 170, 200)])         # 큰 머리 + 몸
+    assert one_main_person(big)
+    far = _blob_mask([(95, 10, 105, 22), (85, 20, 115, 200)])          # 작은 머리 + 가는 전신
+    assert not one_main_person(far)
+
+
 def test_one_main_person():
     assert one_main_person(_blob_mask([(50, 20, 150, 190)]))
     assert one_main_person(_blob_mask([(50, 20, 150, 190), (2, 2, 6, 6)]))       # 작은 얼룩은 무시
     assert not one_main_person(_blob_mask([(5, 40, 90, 190), (110, 40, 195, 190)]))   # 두 사람
+    assert not one_main_person(_blob_mask([(40, 20, 160, 190), (165, 100, 199, 199)]))   # 둘째 덩어리가 15% 이상
     assert not one_main_person(_blob_mask([]))
 
 
@@ -193,7 +248,7 @@ def people_rows(prefix, n, group=True, links=200):
     for i in range(n):
         q = f"Q{prefix}{i:02d}"
         if group:
-            out.append(row(q, f"멤버{prefix}{i:02d}", links - i, group=f"G{i % 4}", gko=f"그룹{i % 4}", glinks=100))
+            out.append(row(q, f"멤버{prefix}{i:02d}", links - i, group=f"G{i % 4}", gko=f"그룹{i % 4}", glinks=500))
         else:
             out.append(row(q, f"선수{prefix}{i:02d}", links - i))
     return out
@@ -349,7 +404,7 @@ def test_photo_checks_skip_people_and_keep_going(tmp_path):
     answers = [q["answer"] for q in d.cmds("submit")[0]["draft"]["questions"]]
     assert not any(a.endswith(("멤버100", "멤버101", "멤버102", "멤버103")) for a in answers)
     skipped = s.attempts[0]["skipped"]
-    assert skipped["license"] == 1 and skipped["mime"] == 1 and skipped["not_one_person"] == 1 and skipped["no_person"] == 1
+    assert skipped["license"] == 1 and skipped["mime"] == 1 and skipped["second_person"] == 1 and skipped["no_person"] == 1
 
 
 def test_used_qids_and_existing_answers_are_excluded(tmp_path):

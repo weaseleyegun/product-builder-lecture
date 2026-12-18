@@ -79,7 +79,8 @@ class CelebDeps(Protocol):
 
 class Person(BaseModel):
     qid: str
-    label: str
+    label: str              # 정답에 쓴 이름(한국어 예명 또는 한국어 이름)
+    ko_label: str | None = None
     links: int
     image: str              # 커먼즈 파일 이름(File: 없이)
     group_label: str | None = None
@@ -114,6 +115,7 @@ def strip_html(s: Any) -> str:
     return re.sub(r"\s+", " ", re.sub(r"<[^>]*>", "", str(s or ""))).strip()
 
 
+_HANGUL = re.compile("[가-힣]")
 _OK_LICENSE = re.compile(r"^(cc0|pdm|public domain|pd|cc[- ]by(?![- ]n[cd])(?:[- ]sa)?)", re.I)
 
 
@@ -126,22 +128,26 @@ def license_ok(lic: str | None) -> bool:
 # --- 위키데이터 인물 --------------------------------------------------------------
 
 def sparql(topic: CelebTopic) -> str:
-    """주제별 인물 질의. 사이트링크 25개 이상, 대표 사진(P18) 있는 사람. 나이·한국어 이름·그룹은 parse_people 이 가린다."""
-    if topic.kind == "idol":
-        return f"""SELECT ?p ?links ?dob ?img ?pko ?g ?glinks ?gko WHERE {{
-  ?g wdt:P136 wd:Q213665 .
-  ?p wdt:P463 ?g ; wdt:P31 wd:Q5 ; wdt:P21 wd:{topic.gender} ; wdt:P18 ?img ; wikibase:sitelinks ?links .
-  FILTER(?links >= {MIN_LINKS})
-  ?g wikibase:sitelinks ?glinks .
+    """주제별 인물 질의. 사이트링크 25개 이상, 대표 사진(P18) 있는 사람. 사망(P570)·나이·이름·그룹은 parse_people 이 가린다.
+    아이돌은 그룹 소속(P463) 진술의 종료일(P582)도 받아 끝난 그룹을 가린다. 예명(P742)은 한국어일 때만 쓴다."""
+    common = f"""  FILTER(?links >= {MIN_LINKS})
   OPTIONAL {{ ?p wdt:P569 ?dob . }}
-  OPTIONAL {{ ?p rdfs:label ?pko . FILTER(LANG(?pko) = "ko") }}
+  OPTIONAL {{ ?p wdt:P570 ?dod . }}
+  OPTIONAL {{ ?p wdt:P742 ?ps . }}
+  OPTIONAL {{ ?p rdfs:label ?pko . FILTER(LANG(?pko) = "ko") }}"""
+    if topic.kind == "idol":
+        return f"""SELECT ?p ?links ?dob ?dod ?ps ?img ?pko ?g ?glinks ?gko ?gend WHERE {{
+  ?g wdt:P136 wd:Q213665 .
+  ?p p:P463 ?st . ?st ps:P463 ?g .
+  ?p wdt:P31 wd:Q5 ; wdt:P21 wd:{topic.gender} ; wdt:P18 ?img ; wikibase:sitelinks ?links .
+{common}
+  ?g wikibase:sitelinks ?glinks .
+  OPTIONAL {{ ?st pq:P582 ?gend . }}
   OPTIONAL {{ ?g rdfs:label ?gko . FILTER(LANG(?gko) = "ko") }}
 }} ORDER BY DESC(?links)"""
-    return f"""SELECT ?p ?links ?dob ?img ?pko WHERE {{
+    return f"""SELECT ?p ?links ?dob ?dod ?ps ?img ?pko WHERE {{
   ?p wdt:P106 wd:Q937857 ; wdt:P27 wd:Q884 ; wdt:P31 wd:Q5 ; wdt:P18 ?img ; wikibase:sitelinks ?links .
-  FILTER(?links >= {MIN_LINKS})
-  OPTIONAL {{ ?p wdt:P569 ?dob . }}
-  OPTIONAL {{ ?p rdfs:label ?pko . FILTER(LANG(?pko) = "ko") }}
+{common}
 }} ORDER BY DESC(?links)"""
 
 
@@ -186,7 +192,12 @@ def parse_people(bindings: list[dict], topic: CelebTopic, today: date) -> list[P
         q = _qid(_val(r, "p"))
         if not q:
             continue
-        p = by.setdefault(q, {"links": 0, "dobs": set(), "imgs": set(), "ko": None, "groups": {}})
+        p = by.setdefault(q, {"links": 0, "dobs": set(), "imgs": set(), "ko": None, "groups": {}, "dead": False, "ps": set()})
+        if _val(r, "dod"):
+            p["dead"] = True
+        ps = r.get("ps") if isinstance(r.get("ps"), dict) else None
+        if ps and (ps.get("xml:lang") == "ko" or _HANGUL.search(ps.get("value") or "")):
+            p["ps"].add(clean_label(ps.get("value")))
         try:
             p["links"] = max(p["links"], int(float(_val(r, "links") or 0)))
         except ValueError:
@@ -198,7 +209,9 @@ def parse_people(bindings: list[dict], topic: CelebTopic, today: date) -> list[P
         if ko := _val(r, "pko"):
             p["ko"] = ko
         if g := _val(r, "g"):
-            gl = p["groups"].setdefault(_qid(g), {"links": 0, "ko": None})
+            gl = p["groups"].setdefault(_qid(g), {"links": 0, "ko": None, "ended": False})
+            if _val(r, "gend"):
+                gl["ended"] = True
             try:
                 gl["links"] = max(gl["links"], int(float(_val(r, "glinks") or 0)))
             except ValueError:
@@ -206,21 +219,25 @@ def parse_people(bindings: list[dict], topic: CelebTopic, today: date) -> list[P
             gl["ko"] = _val(r, "gko") or gl["ko"]
     out = []
     for q, p in by.items():
-        label = clean_label(p["ko"])
-        if p["links"] < MIN_LINKS or not p["dobs"] or min(p["dobs"]) > cutoff or not label or not p["imgs"]:
+        stage = sorted(x for x in p["ps"] if x)
+        label = stage[0] if stage else clean_label(p["ko"])   # 한국어 예명 → 한국어 이름
+        if (p["dead"] or p["links"] < MIN_LINKS or not p["dobs"] or min(p["dobs"]) > cutoff or not label
+                or not p["imgs"]):
             continue
         group_label = None
         if topic.kind == "idol":
             if not p["groups"]:
                 continue
-            _, g = min(p["groups"].items(), key=lambda kv: (-kv[1]["links"], kv[0]))
-            group_label = clean_label(g["ko"])
-            if not group_label:
-                continue
+            groups = {k: v for k, v in p["groups"].items() if not v["ended"]} or p["groups"]   # 끝난 그룹은 다른 그룹이 있으면 무시
+            _, g = min(groups.items(), key=lambda kv: (-kv[1]["links"], kv[0]))
+            if p["links"] < g["links"]:      # 본인이 그룹보다 유명하면(솔로 가수가 프로젝트 그룹에 든 경우) 이름만
+                group_label = clean_label(g["ko"])
+                if not group_label:
+                    continue
         answer = f"{group_label} {label}" if group_label else label
         if len(answer) > 60 or len(normalize_text(answer)) < 2:
             continue
-        out.append(Person(qid=q, label=label, links=p["links"], image=sorted(p["imgs"])[0], group_label=group_label, answer=answer))
+        out.append(Person(qid=q, label=label, ko_label=clean_label(p["ko"]) or None, links=p["links"], image=sorted(p["imgs"])[0], group_label=group_label, answer=answer))
     return sorted(out, key=lambda p: (-p.links, p.qid))
 
 
@@ -239,16 +256,37 @@ def existing_keys(targets: dict) -> tuple[set[str], set[str]]:
 
 # --- 사진 검사 --------------------------------------------------------------------
 
+SECOND_MAX = 0.15     # 둘째 덩어리는 가장 큰 덩어리의 15% 미만이어야 한다
+HEAD_BAND = 0.15      # 주인공 덩어리 높이의 위 15% 를 머리 띠로 본다
+HEAD_MIN = 0.18       # 머리 띠 줄 너비(중앙값)가 사진 폭의 18% 이상이어야 한다
+
+
 def one_main_person(mask: Image.Image) -> bool:
-    """누끼 마스크에 큰 덩어리가 하나뿐인지. 가장 큰 덩어리의 15% 이상인 덩어리가 둘 이상이면 단체 사진으로 본다."""
+    """shape_problem 이 None 이면 쓸 수 있는 사진."""
+    return shape_problem(mask) is None
+
+
+def shape_problem(mask: Image.Image) -> str | None:
+    """누끼 마스크로 '얼굴이 잘 보이는 한 사람' 사진인지 본다.
+    (a) 둘째로 큰 덩어리가 가장 큰 덩어리의 15% 미만(떨어진 둘째 사람 거르기).
+    (b) 머리 크기: 가장 큰 덩어리 bbox 의 위 15% 줄들에서 줄마다 마스크 너비를 재어 그 중앙값이 사진 폭의 18% 이상.
+        가장 바깥 끝(extent)으로 재면 겹친 두 선수(정대세, 0.44)나 팔을 벌린 전신 사진이 통과해서 줄 너비의 중앙값을 쓴다
+        (첫 시험 실행: 정대세 0.12, 이정수 0.15 는 걸리고, 나머지 28장은 0.22 이상)."""
     from scipy import ndimage
 
     a = np.asarray(mask.convert("L")) > 127
     lab, n = ndimage.label(a, structure=np.ones((3, 3)))
     if n == 0:
-        return False
+        return "no_person"
     sizes = np.bincount(lab.ravel())[1:]
-    return int((sizes >= sizes.max() * 0.15).sum()) == 1
+    order = np.argsort(sizes)[::-1]
+    if n > 1 and sizes[order[1]] >= sizes[order[0]] * SECOND_MAX:
+        return "second_person"
+    main = lab == order[0] + 1
+    ys = np.nonzero(main.any(axis=1))[0]
+    top, height = int(ys.min()), int(ys.max() - ys.min() + 1)
+    band = main[top:top + max(1, int(height * HEAD_BAND))]
+    return None if float(np.median(band.sum(axis=1))) / a.shape[1] >= HEAD_MIN else "small_face"
 
 
 def explanation(answer: str, meta: dict) -> str | None:
@@ -322,8 +360,8 @@ def check_photo(deps: CelebDeps, cutter: Callable, person: Person, path: Path) -
     if best is None:
         return None, "no_person"
     model, mask = best
-    if not one_main_person(mask):
-        return None, "not_one_person"
+    if (problem := shape_problem(mask)) is not None:
+        return None, problem
     text = explanation(person.answer, meta)
     if text is None:
         return None, "explanation_too_long"
@@ -475,6 +513,7 @@ def collect(deps: CelebDeps, cutter: Callable, topic: CelebTopic, today: date, u
             skip(p, "used_before")
             continue
         if (normalize_text(p.answer) in answers or normalize_text(p.label) in names
+                or normalize_text(p.ko_label) in names - {""}
                 or (aliases.get(p.qid, set()) - {""}) & names):
             skip(p, "existing_answer")
             continue
