@@ -64,3 +64,53 @@ def test_neon_copy_does_not_claim_clearing():
     from alias_pipeline.promo.copy import A_COPY
     for c in A_COPY["neon"]:
         assert "또렷" not in c["desc"] and "선명" not in c["desc"]
+
+
+# --- 주제별 문구 ------------------------------------------------------------
+
+D = date(2026, 12, 18)
+
+
+def _hooks(fmt, subject, n=12):
+    return [hook_for(fmt, D + timedelta(days=i), s, None, subject=subject) for i in range(n) for s in range(2)]
+
+
+def test_photo_hook_names_the_subject():
+    for fmt in ("silhouette", "neon", "mosaic"):
+        assert {h.line2 for h in _hooks(fmt, "idol")} == {"이 아이돌 누구?"}
+        assert {h.line2 for h in _hooks(fmt, "player")} == {"이 선수 누구?"}
+        assert {h.line2 for h in _hooks(fmt, "group")} == {"이 그룹 누구?"}
+        assert {h.line2 for h in _hooks(fmt, "animal")} == {"이 동물 이름은?"}
+        assert {h.line2 for h in _hooks(fmt, "anime")} == {"이 캐릭터는?"}
+    assert {h.line2 for h in _hooks("mosaic", "food")} == {"이 음식 이름은?"}
+    assert {h.line2 for h in _hooks("mosaic", "place")} == {"여기 어디게?"}
+    assert {h.line2 for h in _hooks("mosaic", "art")} == {"이 명화 제목은?"}
+    assert "실루엣만 보고" in {h.line1 for h in _hooks("silhouette", "idol")}
+    assert "모자이크 속" in {h.line1 for h in _hooks("mosaic", "food")}
+
+
+def test_kpop_song_hooks_say_kpop():
+    assert ("이모지만 보고", "K-POP 노래 맞히기") in {(h.line1, h.line2) for h in _hooks("emoji", "kpop")}
+    for fmt in ("emoji", "chosung", "year"):
+        assert all("캐릭터" not in h.line1 + h.line2 for h in _hooks(fmt, "kpop"))
+
+
+def test_no_character_or_otaku_words_outside_anime():
+    for subject in ("idol", "player", "group", "star", "food", "place", "animal", "art"):
+        for fmt in ("silhouette", "neon", "mosaic"):
+            for h in _hooks(fmt, subject):
+                assert "캐릭터" not in h.line1 + h.line2 and "오타쿠" not in h.pill, (fmt, subject, h)
+                assert h.pill != h.bottom
+
+
+def test_hook_lines_stay_short():
+    from alias_pipeline.promo.hooks import SUBJECT_LINE, TOPIC_HOOKS
+    for lines in TOPIC_HOOKS.values():
+        for l1, l2 in lines:
+            assert len(l1) <= 10 and len(l2) <= 12, (l1, l2)
+    assert all(len(v) <= 10 for v in SUBJECT_LINE.values())
+
+
+def test_unknown_subject_keeps_old_hooks():
+    assert hook_for("emoji", D, 0, None) == hook_for("emoji", D, 0, None, subject=None)
+    assert hook_for("neon", D, 0, 7, subject="food").pill == "정답률 7%"   # 정답률 규칙은 그대로

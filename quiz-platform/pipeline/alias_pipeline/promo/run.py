@@ -24,6 +24,7 @@ from .pick import PHOTO_FORMATS, REUSE_DAYS, AItem, CmItem, PackPlan, load_deny,
 from .render import A_Q_SEC, END_SEC, load_fonts, render_a, render_b, render_card
 from .state import PromoState, load_state, save_state
 from .theme import theme_for
+from .topics import subject_of
 from .upload import auto_upload
 
 PHOTO_RETRIES = 5   # 사진을 못 받은 문제를 빼고 다시 고르는 횟수
@@ -206,6 +207,7 @@ def run_promo(deps: PromoDeps, *, runs_dir: Path, run_id: str, force: bool = Fal
         images = {q["video_id"]: by_qid[q["question_id"]]
                   for q in _photo_questions(plan) if q["question_id"] in by_qid}
         short = list(plan.short)
+        s.notes += plan.notes   # 주제를 대신한 일("A2 주제 음식: 문제가 모자라 명소로 대신")
 
         day_dir.mkdir(parents=True, exist_ok=True)
         for name in OUTPUTS:   # 같은 날 다시 돌리면(--force) 지난 결과를 섞지 않는다
@@ -313,7 +315,9 @@ def run_promo(deps: PromoDeps, *, runs_dir: Path, run_id: str, force: bool = Fal
                         it = it.model_copy(update={"format": "mosaic"})
                 final[0] = it
                 depths = depth_maps(it) if it.format in PHOTO_FORMATS else None
-                theme, hook = theme_for(today, k), hook_for(it.format, today, k, real_rate(it.questions[0]))
+                theme = theme_for(today, k)
+                hook = hook_for(it.format, today, k, real_rate(it.questions[0]),
+                                subject=subject_of(it.topic, it.questions))
                 render_a(it, out, fonts, images, theme, hook, masks, depths=depths)
 
             ok = attempt(out, draw_a, f"A {it.format} 영상")

@@ -8,6 +8,7 @@ from pathlib import Path
 from alias_pipeline.promo.assets import play_url
 from alias_pipeline.promo.copy import CM_FIT, CM_FIT_FALLBACK, a_copy, b_copy, cm_copy
 from alias_pipeline.promo.pick import PackPlan, song_parts
+from alias_pipeline.promo.topics import TOPIC_LABEL, subject_of
 
 A_LABEL = {"emoji": "이모지", "chosung": "초성", "mosaic": "모자이크 사진", "silhouette": "실루엣", "neon": "네온 윤곽선", "year": "발매 연도"}
 CREDIT_MARK = "이미지:"
@@ -40,14 +41,15 @@ def _tags(tags: list[str]) -> str:
 
 
 def _a_section(n: int, item, today: date, filename: str, track: str | None = None) -> list[str]:
-    c = a_copy(item.format, today, n)
+    c = a_copy(item.format, today, n, subject=subject_of(item.topic, item.questions))
+    topic = f"{TOPIC_LABEL[item.topic]} " if item.topic in TOPIC_LABEL else ""
     url = play_url(item.questions[0], "yt_a")
     desc = c["desc"]
     credits = _credits(item.questions)
     if credits:
         desc += "\n\n사진 출처\n" + "\n".join(credits)
     return [
-        f"## A{n + 1} · {A_LABEL.get(item.format, item.format)} 퀴즈 (`{filename}`, 퀴즈랭크 메인 채널)",
+        f"## A{n + 1} · {topic}{A_LABEL.get(item.format, item.format)} 퀴즈 (`{filename}`, 퀴즈랭크 메인 채널)",
         "",
         *([f"배경음악: {track} (오디오 보관함 곡, 영상에 이미 들어 있어요)", ""] if track else []),
         "제목", _block(c["title"]),

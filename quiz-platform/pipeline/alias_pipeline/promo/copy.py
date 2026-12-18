@@ -1,7 +1,9 @@
 """홍보 문구 틀(LLM 없음). 형식·ref 별 틀 목록을 날짜로 돌려 쓴다(같은 날이면 같은 결과).
 
 틀 안의 `{url}` 은 호출한 쪽이 링크로 바꾼다. 낚시·사실과 다른 문구는 쓰지 않는다.
-제목은 100자 이내, 해시태그는 3~5개."""
+제목은 100자 이내, 해시태그는 3~5개.
+A 영상은 주제 대상(subject, topics.subject_of)을 넘기면 주제 문구(사진: PHOTO_COPY 틀 + SUBJECT_COPY,
+K-POP 노래: KPOP_COPY)를 쓰고, 없으면 예전 형식별 A_COPY 를 쓴다."""
 from datetime import date
 
 A_COPY: dict[str, list[dict]] = {
@@ -91,6 +93,82 @@ A_COPY: dict[str, list[dict]] = {
     ],
 }
 
+# 주제 사진 영상: 형식(보는 방법) × 대상. 틀 안의 {look}·{what}·{q}·{how} 를 채운다.
+PHOTO_LOOK = {
+    "silhouette": {"look": "실루엣만 보고", "how": "실루엣", "seen": "검은 실루엣만 보고", "tag": "#실루엣퀴즈"},
+    "neon": {"look": "윤곽선만 보고", "how": "네온 윤곽선", "seen": "빛나는 윤곽선만 보고", "tag": "#네온퀴즈"},
+    "mosaic": {"look": "모자이크 사진 보고", "how": "모자이크", "seen": "점점 걷히는 모자이크를 보고",
+               "tag": "#모자이크퀴즈"},
+}
+SUBJECT_COPY = {
+    "idol": {"what": "아이돌", "q": "이 아이돌 누구?", "tags": ["#아이돌퀴즈", "#KPOP"]},
+    "group": {"what": "K-POP 그룹", "q": "이 그룹 누구?", "tags": ["#KPOP퀴즈", "#아이돌"]},
+    "player": {"what": "축구 스타", "q": "이 선수 누구?", "tags": ["#축구퀴즈", "#축구"]},
+    "star": {"what": "스타", "q": "이 스타 누구?", "tags": ["#스타퀴즈", "#아이돌"]},
+    "food": {"what": "음식", "q": "이 음식 이름은?", "tags": ["#음식퀴즈", "#요리"]},
+    "place": {"what": "명소", "q": "여기 어디게?", "tags": ["#명소퀴즈", "#여행"]},
+    "anime": {"what": "애니 캐릭터", "q": "이 캐릭터는?", "tags": ["#애니퀴즈", "#애니"]},
+    "animal": {"what": "동물", "q": "이 동물 이름은?", "tags": ["#동물퀴즈", "#동물"]},
+    "art": {"what": "명화", "q": "이 명화 제목은?", "tags": ["#명화퀴즈", "#미술"]},
+}
+PHOTO_COPY: list[dict] = [
+    {"title": "{look} {what} 맞히기 | 3문제 도전",
+     "desc": "{seen} 정답을 맞혀 보세요. 문제는 3개, 모두 {what} 문제예요. 정답은 문제마다 바로 알려 드려요.",
+     "comment": "몇 개 맞히셨어요? 댓글로 알려 주세요. 전체 퀴즈는 여기: {url}"},
+    {"title": "{q} {how} {what} 퀴즈 3문제 🔍",
+     "desc": "{what} 사진 3장이 나와요. {seen} 몇 개 맞히는지 도전해 보세요. 정답은 문제마다 바로 알려 드려요.",
+     "comment": "정답 몇 개 맞혔는지 댓글로 남겨 주세요. 더 많은 퀴즈는 여기: {url}"},
+    {"title": "{what} {how} 퀴즈 3문제 | 몇 개 알아요?",
+     "desc": "{seen} 무엇인지 맞히는 {what} 퀴즈 3문제예요. 끝까지 보고 점수를 댓글로 남겨 주세요.",
+     "comment": "여러분 점수는요? 전체 퀴즈는 여기에 있어요: {url}"},
+]
+
+# K-POP 노래 주제 영상(이모지·초성·발매 연도)
+KPOP_COPY: dict[str, list[dict]] = {
+    "emoji": [
+        {"title": "이모지만 보고 K-POP 노래 맞히기 🎵 3문제 | 몇 개 맞혀요?",
+         "desc": "이모지 힌트로 K-POP 노래 제목을 맞혀 보세요. 문제마다 카운트다운이 있어요. 몇 개 맞히셨는지 댓글로 알려 주세요.",
+         "comment": "몇 개 맞히셨어요? 댓글로 알려 주세요. 전체 퀴즈는 여기에서 풀 수 있어요: {url}",
+         "tags": ["#Shorts", "#KPOP퀴즈", "#이모지퀴즈", "#노래퀴즈"]},
+        {"title": "K-POP 이모지 퀴즈 | 이 노래 제목은? 3문제 도전",
+         "desc": "이모지가 가리키는 K-POP 노래는 무엇일까요? 4초 안에 떠올려 보세요. 정답은 바로 뒤에 나와요.",
+         "comment": "정답 몇 개 맞혔는지 댓글로 남겨 주세요. 더 많은 문제는 여기: {url}",
+         "tags": ["#Shorts", "#KPOP", "#이모지퀴즈", "#노래맞추기"]},
+        {"title": "이모지 힌트로 K-POP 노래 3곡 🎤 어디까지 맞힐 수 있나요?",
+         "desc": "이모지 몇 개로 K-POP 노래를 맞히는 퀴즈예요. 문제는 3개, 정답은 문제마다 바로 알려 드려요.",
+         "comment": "여러분 점수는 몇 점인가요? 퀴즈 전체는 여기에 있어요: {url}",
+         "tags": ["#Shorts", "#KPOP퀴즈", "#이모지", "#아이돌", "#퀴즈"]},
+    ],
+    "chosung": [
+        {"title": "초성만 보고 K-POP 노래 맞히기 🎵 3문제",
+         "desc": "초성만 보고 K-POP 노래 제목을 맞혀 보세요. 문제마다 카운트다운이 있어요. 몇 개 맞혔는지 댓글로 알려 주세요.",
+         "comment": "몇 개 맞히셨어요? 댓글로 알려 주세요. 전체 퀴즈는 여기: {url}",
+         "tags": ["#Shorts", "#KPOP퀴즈", "#초성퀴즈", "#노래퀴즈"]},
+        {"title": "K-POP 초성 퀴즈 | ㅊㅅ 힌트로 곡 제목 3개 맞히기",
+         "desc": "초성 힌트로 K-POP 곡 제목을 떠올려 보세요. 정답은 문제마다 바로 알려 드려요.",
+         "comment": "정답 몇 개 맞혔는지 댓글로 남겨 주세요. 더 많은 퀴즈는 여기: {url}",
+         "tags": ["#Shorts", "#KPOP", "#초성퀴즈", "#노래맞추기"]},
+        {"title": "초성으로 K-POP 노래 맞히기 3문제 🎤 몇 개 알아요?",
+         "desc": "초성 힌트만으로 K-POP 노래 제목을 맞히는 퀴즈 3문제예요. 끝까지 보고 점수를 댓글로 남겨 주세요.",
+         "comment": "여러분 점수는요? 전체 퀴즈는 여기에 있어요: {url}",
+         "tags": ["#Shorts", "#KPOP퀴즈", "#초성퀴즈", "#아이돌"]},
+    ],
+    "year": [
+        {"title": "이 K-POP 노래 몇 년도에 나왔을까? 🎵 발매 연도 퀴즈 3문제",
+         "desc": "K-POP 노래가 발매된 해를 4개 보기에서 골라 보세요. 정답은 문제마다 바로 알려 드려요.",
+         "comment": "몇 개 맞히셨어요? 댓글로 알려 주세요. 전체 퀴즈는 여기: {url}",
+         "tags": ["#Shorts", "#KPOP퀴즈", "#발매연도", "#퀴즈"]},
+        {"title": "K-POP 발매 연도 맞히기 | 이 노래는 몇 년도 곡일까요?",
+         "desc": "K-POP 노래들이 몇 년에 나왔는지 맞혀 보세요. 문제는 3개예요.",
+         "comment": "정답 몇 개 맞혔는지 댓글로 남겨 주세요. 더 많은 퀴즈는 여기: {url}",
+         "tags": ["#Shorts", "#KPOP", "#발매연도", "#노래맞추기"]},
+        {"title": "K-POP 노래 발매 연도 퀴즈 3문제 🎤 몇 개 알아요?",
+         "desc": "K-POP 노래가 나온 해를 맞히는 퀴즈예요. 끝까지 보고 점수를 댓글로 남겨 주세요.",
+         "comment": "여러분 점수는요? 전체 퀴즈는 여기에 있어요: {url}",
+         "tags": ["#Shorts", "#KPOP퀴즈", "#발매연도", "#아이돌"]},
+    ],
+}
+
 B_COPY: list[dict] = [
     {"title": "이 노래 제목은? 10초 안에 맞혀 보세요 🎵",
      "desc": "10초 카운트다운 안에 노래 제목을 맞혀 보세요. 정답은 10초 뒤에 나와요.",
@@ -143,7 +221,19 @@ def _rot(items: list, today: date, salt: int = 0):
     return items[(today.toordinal() + salt) % len(items)]
 
 
-def a_copy(fmt: str, today: date, salt: int = 0) -> dict:
+def _photo_copy(fmt: str, subject: str, today: date, salt: int) -> dict:
+    t, look, sub = _rot(PHOTO_COPY, today, salt), PHOTO_LOOK[fmt], SUBJECT_COPY[subject]
+    words = {**look, "what": sub["what"], "q": sub["q"]}
+    return {"title": t["title"].format(**words), "desc": t["desc"].format(**words), "comment": t["comment"],
+            "tags": ["#Shorts", look["tag"], *sub["tags"], "#퀴즈"]}
+
+
+def a_copy(fmt: str, today: date, salt: int = 0, subject: str | None = None) -> dict:
+    """A 영상 문구. subject 가 주제 대상이면 주제 문구, 아니면 형식별 A_COPY."""
+    if subject in SUBJECT_COPY and fmt in PHOTO_LOOK:
+        return _photo_copy(fmt, subject, today, salt)
+    if subject == "kpop" and fmt in KPOP_COPY:
+        return _rot(KPOP_COPY[fmt], today, salt)
     return _rot(A_COPY[fmt], today, salt)
 
 
