@@ -155,3 +155,8 @@ def test_wikipedia_names_are_titles_and_redirects_of_pages_that_mention_the_song
 def test_musicbrainz_names_are_the_work_title_and_its_aliases():
     items = fetch_musicbrainz(SONG, http_with(lambda req: json_ok(fixture("mb_work.json"))))
     assert items[0].names == ["Für Elise", "엘리제를 위하여", "Bagatelle No. 25 in A minor"]
+
+
+def test_user_agent_names_site_for_wikimedia_policy():
+    # Wikimedia 는 연락처 없는 UA 를 403 으로 막는다(2026-12 확인). 이메일 대신 사이트 주소로 밝힌다.
+    assert "https://quiz-rank.com" in UA

@@ -34,4 +34,4 @@ CACHE_DIR = REPO / "docs" / "private" / "alias-cache"
 RUNS_DIR = REPO / "docs" / "private" / "alias-runs"
 
 # 일반 클라이언트 이름만 쓴다(이메일 등 개인정보 금지).
-UA = "QuizRankAliasPipeline/0.1 (personal project)"
+UA = "QuizRankAliasPipeline/0.1 (https://quiz-rank.com)"
